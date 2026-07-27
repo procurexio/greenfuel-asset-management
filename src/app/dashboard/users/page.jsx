@@ -518,6 +518,12 @@ export default function UsersPage() {
     }
   };
 
+  const totalPages = Math.ceil(total / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+
+
+
+
 
   // Frontend auth block
   if (!loading && currentUser && currentUser.role !== "admin") {

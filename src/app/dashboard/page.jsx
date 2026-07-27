@@ -229,9 +229,10 @@ export default function Dashboard() {
         {/* Pie Chart */}
         <div className="surface border border-default rounded-xl p-5">
           <h3 className="text-sm font-semibold text-primary mb-3">Asset Distribution</h3>
-          <div className="h-56">
+          <div className="h-56 relative w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
+
                 <Pie
                   data={pieData}
                   dataKey="value"
