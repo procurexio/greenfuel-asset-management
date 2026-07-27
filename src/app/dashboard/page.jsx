@@ -134,33 +134,37 @@ export default function Dashboard() {
   const router = useRouter();
   const [stats, setStats] = useState(null);
   const [history, setHistory] = useState([]);
+  const [userRole, setUserRole] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [statsRes, historyRes] = await Promise.all([
+        const [statsRes, historyRes, meRes] = await Promise.all([
           fetch("/api/dashboard/stats", { credentials: "include" }),
           fetch("/api/history?limit=50", { credentials: "include" }),
+          fetch("/api/auth/me", { credentials: "include" }),
         ]);
 
-        if (!statsRes.ok || !historyRes.ok) {
+        if (!statsRes.ok || !historyRes.ok || !meRes.ok) {
           throw new Error("Failed to fetch data");
         }
 
         setStats(await statsRes.json());
         const histData = await historyRes.json();
         setHistory(histData.data || histData || []);
+        const meData = await meRes.json();
+        setUserRole(meData.role || "employee");
       } catch (err) {
         console.error("Dashboard load failed", err);
         setError(err.message);
       }
-
     };
 
     fetchData();
   }, []);
+
 
   const statCards = useMemo(() => [
     { title: "Total Assets", key: "totalAssets", icon: Package, gradient: "from-green-500 to-emerald-500" },
@@ -290,26 +294,32 @@ export default function Dashboard() {
         <div className="surface border border-default rounded-xl p-5">
           <h3 className="text-sm font-semibold text-primary mb-3">Quick Actions</h3>
           <div className="space-y-2">
-            <QuickAction
-              icon={PlusSquare}
-              label="Register New Asset"
-              onClick={() => router.push("/dashboard/assets/new")}
-            />
-            <QuickAction
-              icon={FileText}
-              label="Issue Asset"
-              onClick={() => router.push("/dashboard/issues/new")}
-            />
+            {(userRole === "admin" || userRole === "manager") && (
+              <>
+                <QuickAction
+                  icon={PlusSquare}
+                  label="Register New Asset"
+                  onClick={() => router.push("/dashboard/assets/new")}
+                />
+                <QuickAction
+                  icon={FileText}
+                  label="Issue Asset"
+                  onClick={() => router.push("/dashboard/issues/new")}
+                />
+              </>
+            )}
             <QuickAction
               icon={Package}
               label="View All Assets"
               onClick={() => router.push("/dashboard/assets")}
             />
-            <QuickAction
-              icon={History}
-              label="View Full History"
-              onClick={() => router.push("/dashboard/history")}
-            />
+            {(userRole === "admin" || userRole === "manager") && (
+              <QuickAction
+                icon={History}
+                label="View Full History"
+                onClick={() => router.push("/dashboard/history")}
+              />
+            )}
           </div>
         </div>
       </div>

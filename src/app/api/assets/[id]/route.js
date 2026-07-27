@@ -76,3 +76,53 @@ export async function PUT(req, context) {
     return new Response(JSON.stringify({ message: "Failed to update asset" }), { status: 500 });
   }
 }
+
+export async function DELETE(req, context) {
+  const auth = await checkPermission(req, "manage_assets");
+  if (!auth.ok) {
+    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+  }
+
+  // Enforce admin-only constraint for permanent asset deletion
+  if (auth.user.role !== "admin") {
+    return new Response(JSON.stringify({ message: "Insufficient permissions. Only Admins can permanently delete assets." }), { status: 403 });
+  }
+
+  const params = await context.params;
+  const { id } = params;
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query("SELECT asset_code, status FROM assets WHERE id = ?", [id]);
+    if (!rows.length) {
+      await conn.rollback();
+      return new Response(JSON.stringify({ message: "Asset not found" }), { status: 404 });
+    }
+
+    const { asset_code, status } = rows[0];
+    if (status !== "GARBAGE") {
+      await conn.rollback();
+      return new Response(JSON.stringify({ message: "Only garbage assets can be permanently deleted" }), { status: 400 });
+    }
+
+    // Safely cascading-delete any related metadata rows
+    await conn.query("DELETE FROM software_assignments WHERE asset_id = ?", [id]);
+    await conn.query("DELETE FROM transfers WHERE asset_code = ?", [asset_code]);
+    await conn.query("DELETE FROM issues WHERE asset_code = ?", [asset_code]);
+    await conn.query("DELETE FROM asset_history WHERE asset_code = ?", [asset_code]);
+
+    // Finally delete the asset itself
+    await conn.query("DELETE FROM assets WHERE id = ?", [id]);
+
+    await conn.commit();
+    return new Response(JSON.stringify({ message: "Asset permanently deleted successfully" }), { status: 200 });
+  } catch (err) {
+    await conn.rollback();
+    console.error("Permanent deletion error:", err);
+    return new Response(JSON.stringify({ message: "Failed to delete asset permanently" }), { status: 500 });
+  } finally {
+    conn.release();
+  }
+}

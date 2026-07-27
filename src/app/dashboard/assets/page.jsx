@@ -91,12 +91,14 @@ export default function AssetsPage() {
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [downloadLoading, setDownloadLoading] = useState(false);
 
-  // Modal states
   const [returnModal, setReturnModal] = useState({ open: false, row: null });
   const [returnLoading, setReturnLoading] = useState(false);
   const [garbageModal, setGarbageModal] = useState({ open: false, row: null });
   const [garbageReason, setGarbageReason] = useState("");
   const [garbageLoading, setGarbageLoading] = useState(false);
+  const [deleteModal, setDeleteModal] = useState({ open: false, row: null });
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
 
   // Stats count state for filter chips
   const [counts, setCounts] = useState({
@@ -240,6 +242,32 @@ export default function AssetsPage() {
     }
   };
 
+  // Delete permanent handler
+  const handleDeletePermanent = async () => {
+    const row = deleteModal.row;
+    if (!row) return;
+    setDeleteLoading(true);
+    try {
+      const res = await fetch(`/api/assets/${row.id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setRows(prev => prev.filter(r => r.id !== row.id));
+        setDeleteModal({ open: false, row: null });
+        fetchCounts(); // Update top bar stats
+      } else {
+        const d = await res.json();
+        alert(d.message || "Failed to permanently delete asset");
+      }
+    } catch {
+      alert("Failed to permanently delete asset");
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+
   // Download report
   const downloadReport = async () => {
     setDownloadLoading(true);
@@ -278,8 +306,14 @@ export default function AssetsPage() {
         { onClick: () => setReturnModal({ open: true, row }), icon: RotateCcw, label: "Return", variant: "secondary" },
       );
     }
+    if (row.status === "GARBAGE" && userRole === "admin") {
+      actions.push(
+        { onClick: () => setDeleteModal({ open: true, row }), icon: Trash2, label: "Delete Permanently", variant: "danger" }
+      );
+    }
     return actions;
   };
+
 
 
   const filters = [
@@ -513,6 +547,41 @@ export default function AssetsPage() {
             >
               <Trash2 size={14} />
               {garbageLoading ? "Processing..." : "Mark as Garbage"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Permanent Modal */}
+      <Modal
+        open={deleteModal.open}
+        onClose={() => setDeleteModal({ open: false, row: null })}
+        title="Permanently Delete Asset"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-red-500/10 border border-red-500/20">
+            <AlertTriangle size={18} className="text-danger shrink-0 mt-0.5" />
+            <p className="text-sm text-danger font-medium">
+              CRITICAL: This will permanently delete asset <span className="font-bold">{deleteModal.row?.asset_code}</span> and all its historic logs/transfers. This action CANNOT be undone.
+            </p>
+          </div>
+          <p className="text-sm text-secondary">
+            Are you sure you want to permanently delete this garbage asset?
+          </p>
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => setDeleteModal({ open: false, row: null })}
+              className="flex-1 py-2.5 rounded-lg border border-default text-secondary hover:surface-muted transition-colors text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleDeletePermanent}
+              disabled={deleteLoading}
+              className="flex-1 py-2.5 rounded-lg bg-red-500 text-white font-medium hover:bg-red-600 transition-colors text-sm disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <Trash2 size={14} />
+              {deleteLoading ? "Deleting..." : "Permanently Delete"}
             </button>
           </div>
         </div>
