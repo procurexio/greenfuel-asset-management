@@ -42,17 +42,17 @@ export default function ThemeToggle() {
   return (
     <button
       onClick={toggleTheme}
-      className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-700 bg-gray-900/60 hover:bg-gray-800 transition"
+      className="flex items-center gap-2 px-3 py-2 rounded-xl border border-default surface-muted hover:surface transition-colors"
     >
       {theme === "dark" ? (
         <>
-          <Sun size={18} className="text-yellow-400" />
-          <span className="text-sm text-gray-300">Light</span>
+          <Sun size={16} className="text-yellow-400" />
+          <span className="text-sm text-secondary">Light</span>
         </>
       ) : (
         <>
-          <Moon size={18} className="text-blue-400" />
-          <span className="text-sm text-gray-300">Dark</span>
+          <Moon size={16} className="text-blue-500" />
+          <span className="text-sm text-secondary">Dark</span>
         </>
       )}
     </button>

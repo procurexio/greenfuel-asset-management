@@ -14,15 +14,14 @@ import {
   Archive,
   Menu,
   LogOut,
-  ChevronRight,
   Leaf,
-  Layers,
   PlusSquare,
   History,
   LayoutDashboard,
   Laptop,
   Users,
   KeyRound,
+  X,
 } from "lucide-react";
 
 export default function Sidebar() {
@@ -31,17 +30,22 @@ export default function Sidebar() {
   const pathname = usePathname();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [userRole, setUserRole] = useState(null);
 
   useEffect(() => {
     setMounted(true);
-    // Fetch current user role from the /api/auth/me endpoint
     fetch("/api/auth/me", { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => { if (data?.role) setUserRole(data.role); })
       .catch(() => {});
   }, []);
+
+  // Close mobile sidebar on route change
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   if (!mounted) return null;
 
@@ -182,109 +186,77 @@ export default function Sidebar() {
   const navigate = async (item) => {
 
     if (item.logout) {
-
-      await fetch("/api/auth/logout", {
-        method: "POST"
-      });
-
+      await fetch("/api/auth/logout", { method: "POST" });
+      sessionStorage.removeItem("gf_login_ts");
       router.replace("/");
-
       return;
     }
 
     router.push(item.href);
-
   };
 
   /* ---------------------------
-     UI
+     Sidebar Content
   ---------------------------- */
 
-  return (
-
+  const sidebarContent = (
     <aside
       className={`
         h-screen sticky top-0 z-40
         transition-all duration-300 ease-in-out
-        ${collapsed ? "w-20" : "w-72"}
+        ${collapsed ? "w-[68px]" : "w-64"}
         surface border-r border-default
         flex flex-col
       `}
     >
 
       {/* Brand */}
-
       <div
         className={`
-          flex items-center border-b border-default
-          ${collapsed ? "justify-center p-4" : "justify-between p-5"}
+          flex items-center border-b border-default h-14
+          ${collapsed ? "justify-center px-2" : "justify-between px-4"}
         `}
       >
 
         {!collapsed && (
-
-          <div className="flex items-center gap-3">
-
-            <div className="
-              p-2 rounded-xl
-              accent-bg border border-default
-              shadow-sm
-            ">
-              <Leaf size={22} className="accent"/>
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 rounded-lg accent-bg">
+              <Leaf size={18} className="accent"/>
             </div>
-
             <div>
-
-              <div className="
-                text-lg font-bold
-                gradient-accent bg-clip-text text-transparent
-              ">
+              <div className="text-sm font-bold gradient-accent bg-clip-text text-transparent leading-tight">
                 Greenfuel
               </div>
-
-              <div className="text-xs text-secondary">
+              <div className="text-[10px] text-secondary leading-tight">
                 Asset Management
               </div>
-
             </div>
-
           </div>
-
         )}
 
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="
-            p-2 rounded-lg
-            surface-muted border border-default
-            hover:surface transition
-          "
+          className="p-1.5 rounded-lg text-secondary hover:surface-muted transition-colors"
         >
-          <Menu size={18}/>
+          <Menu size={16}/>
         </button>
 
       </div>
 
       {/* Navigation */}
-
-      <div className="flex-1 overflow-y-auto py-4 px-2">
+      <div className="flex-1 overflow-y-auto py-3 px-2">
 
         {sections.map((section, index) => (
 
-          <div key={index} className="mb-4">
+          <div key={index} className="mb-3">
 
             {!collapsed && (
-              <div className="
-                px-3 mb-2
-                text-xs font-semibold
-                text-secondary uppercase
-                tracking-wider
-              ">
+              <div className="px-3 mb-1.5 text-[10px] font-semibold text-secondary uppercase tracking-wider">
                 {section.title}
               </div>
             )}
 
-            <div className="space-y-1">
+            <div className="space-y-0.5">
 
               {section.items.map((item) => {
 
@@ -295,59 +267,27 @@ export default function Sidebar() {
                 const Icon = item.icon;
 
                 return (
-
                   <button
                     key={item.href}
                     onClick={() => navigate(item)}
+                    title={collapsed ? item.name : undefined}
                     className={`
-                      w-full flex items-center gap-3
-                      px-3 py-2.5 rounded-xl
-                      transition-all duration-200
-
+                      w-full flex items-center gap-2.5
+                      px-3 py-2 rounded-lg
+                      transition-all duration-150
+                      text-[13px]
                       ${isActive
-                        ? `
-                          accent-bg accent
-                          border border-default
-                          shadow-sm
-                        `
-                        : `
-                          text-secondary
-                          hover:surface-muted
-                        `
+                        ? "accent-bg accent font-medium"
+                        : "text-secondary hover:surface-muted"
                       }
                     `}
                   >
-
-                    <Icon
-                      size={18}
-                      className={
-                        isActive
-                          ? "accent"
-                          : "text-secondary"
-                      }
-                    />
-
+                    <Icon size={16} className={isActive ? "accent" : "text-secondary"} />
                     {!collapsed && (
-
-                      <>
-                        <span className="text-sm flex-1 text-left">
-                          {item.name}
-                        </span>
-
-                        {!isActive && (
-                          <ChevronRight
-                            size={14}
-                            className="opacity-40"
-                          />
-                        )}
-                      </>
-
+                      <span className="flex-1 text-left truncate">{item.name}</span>
                     )}
-
                   </button>
-
                 );
-
               })}
 
             </div>
@@ -359,83 +299,82 @@ export default function Sidebar() {
       </div>
 
       {/* Account */}
-
-      <div className="
-        border-t border-default
-        p-3
-      ">
+      <div className="border-t border-default p-2 space-y-0.5">
 
         {accountSection.map((item) => {
 
           const Icon = item.icon;
 
           return (
-
             <button
               key={item.name}
               onClick={() => navigate(item)}
+              title={collapsed ? item.name : undefined}
               className={`
-                w-full flex items-center gap-3
-                px-3 py-2.5 rounded-xl
-                transition
+                w-full flex items-center gap-2.5
+                px-3 py-2 rounded-lg
+                transition-colors text-[13px]
                 ${item.logout
                   ? "text-danger hover:bg-red-500/10"
                   : "text-secondary hover:surface-muted"
                 }
               `}
             >
-
-              <Icon size={18}/>
-
+              <Icon size={16}/>
               {!collapsed && (
-                <span className="text-sm">
-                  {item.name}
-                </span>
+                <span>{item.name}</span>
               )}
-
             </button>
-
           );
-
         })}
 
       </div>
 
       {/* Role badge */}
-
       {!collapsed && userRole && (
-
         <div className="px-3 pb-2">
-          <div className="
-            text-center text-xs
-            px-3 py-1.5 rounded-lg
-            surface-muted border border-default
-            text-secondary capitalize
-          ">
-            Logged in as <span className="accent font-semibold">{userRole}</span>
+          <div className="text-center text-[11px] px-3 py-1.5 rounded-lg surface-muted text-secondary">
+            Logged in as <span className="accent font-medium capitalize">{userRole}</span>
           </div>
         </div>
-
-      )}
-
-      {/* Version */}
-
-      {!collapsed && (
-
-        <div className="p-3 border-t border-default">
-
-          <div className="
-            text-center text-xs text-secondary
-          ">
-            Version 2.2.0
-          </div>
-
-        </div>
-
       )}
 
     </aside>
-
   );
 
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <div className="hidden lg:block">
+        {sidebarContent}
+      </div>
+
+      {/* Mobile toggle */}
+      <button
+        onClick={() => setMobileOpen(true)}
+        className="lg:hidden fixed top-3 left-3 z-50 p-2 rounded-lg surface border border-default shadow-md"
+      >
+        <Menu size={18} />
+      </button>
+
+      {/* Mobile overlay */}
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="absolute inset-0 bg-black/50"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative">
+            {sidebarContent}
+          </div>
+          <button
+            onClick={() => setMobileOpen(false)}
+            className="absolute top-3 right-3 p-2 rounded-lg text-white"
+          >
+            <X size={20} />
+          </button>
+        </div>
+      )}
+    </>
+  );
 }

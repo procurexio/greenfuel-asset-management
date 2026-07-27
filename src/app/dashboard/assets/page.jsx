@@ -5,217 +5,71 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Eye,
-  Edit,
-  UserPlus,
-  ArrowRightLeft,
-  Trash2,
-  RotateCcw,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  Download,
+  Eye, Edit, UserPlus, ArrowRightLeft, Trash2, RotateCcw,
+  Search, ChevronLeft, ChevronRight, Download, AlertTriangle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Modal from "@/components/Modal";
 
 /* ============================
    Reusable Components
 ============================ */
 
-// Status Badge Component
 const StatusBadge = ({ status }) => {
   const styles = {
-    IN_STOCK: "accent-bg accent border-default",
-    ISSUED: "text-info border-default surface-muted",
-    GARBAGE: "text-danger border-default surface-muted",
+    IN_STOCK: "bg-green-500/15 text-green-500 border-green-500/30",
+    ISSUED: "bg-blue-500/15 text-blue-500 border-blue-500/30",
+    GARBAGE: "bg-red-500/15 text-red-500 border-red-500/30",
   };
 
   return (
-    <span className={`px-2 py-0.5 rounded-md text-xs ${styles[status] || ""}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${styles[status] || ""}`}>
       {status.replace("_", " ")}
     </span>
   );
 };
 
-// Filter Button Component
-const FilterButton = ({ active, label, count, onClick }) => (
+const FilterChip = ({ active, label, count, onClick }) => (
   <button
     onClick={onClick}
     className={`
-      px-4 py-1.5 rounded-full text-sm border transition-all
-      ${
-        active
-          ? "accent-bg accent border-default"
-          : "surface-muted text-secondary border-default hover:surface"
+      px-3 py-1.5 rounded-lg text-xs font-medium border transition-all
+      ${active
+        ? "accent-bg accent border-[color:var(--accent)]/30"
+        : "surface-muted text-secondary border-default hover:surface"
       }
     `}
   >
     {label}
-    <span className="ml-2 text-xs opacity-70">({count})</span>
+    <span className="ml-1.5 opacity-60">({count})</span>
   </button>
 );
 
-// Action Button Component
-const ActionButton = ({ 
-  onClick, 
-  icon: Icon, 
-  label, 
-  variant = "default",
-  className = "" 
-}) => {
+const ActionBtn = ({ onClick, icon: Icon, label, variant = "default" }) => {
   const variants = {
-    default: "surface border-default text-primary hover:surface-muted shadow-sm",
-    primary: "gradient-accent text-white hover:opacity-90 shadow-md",
-    info: "surface border-default text-info hover:surface-muted shadow-sm",
-    danger: "surface border-default text-danger hover:surface-muted shadow-sm",
-    warning: "surface border-default hover:surface-muted shadow-sm",
-    secondary: "surface border-default text-secondary hover:surface-muted shadow-sm",
-  };
-
-  const handleClick = (e) => {
-    e.stopPropagation();
-    onClick();
+    default: "text-secondary hover:text-primary",
+    primary: "text-[var(--accent)] hover:text-[var(--accent-strong)]",
+    info: "text-blue-500 hover:text-blue-400",
+    danger: "text-red-500 hover:text-red-400",
+    warning: "text-yellow-500 hover:text-yellow-400",
+    secondary: "text-secondary hover:text-primary",
   };
 
   return (
     <button
-      onClick={handleClick}
-      className={`
-        px-3 py-1.5 rounded-lg text-xs font-medium
-        flex items-center gap-1 transition-all
-        ${variants[variant]}
-        ${className}
-      `}
-      style={variant === "warning" ? { color: "var(--warning)" } : {}}
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 transition-colors surface-muted border border-default hover:shadow-sm ${variants[variant]}`}
     >
-      <Icon size={14} /> {label}
+      <Icon size={13} /> {label}
     </button>
   );
 };
 
-// Search Input Component
-const SearchInput = ({ value, onChange, placeholder }) => (
-  <div className="relative w-full lg:w-80">
-    <Search
-      size={16}
-      className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary"
-    />
-    <input
-      type="text"
-      placeholder={placeholder}
-      value={value}
-      onChange={onChange}
-      className={`
-        w-full pl-9 pr-3 py-2 rounded-xl
-        surface border-default
-        text-sm text-primary placeholder:text-secondary
-        focus:outline-none focus:ring-2 focus:ring-accent-soft
-        transition-shadow
-      `}
-    />
-  </div>
-);
-
-// Pagination Select Component
-const ItemsPerPageSelect = ({ value, onChange, totalItems, startIndex, endIndex }) => (
-  <div className="flex items-center gap-2 text-sm text-secondary">
-    <span>Show</span>
-    <select
-      value={value}
-      onChange={onChange}
-      className="px-3 py-1.5 rounded-lg surface border-default text-primary focus:outline-none focus:ring-2 focus:ring-accent-soft"
-    >
-      <option value={5}>5</option>
-      <option value={10}>10</option>
-      <option value={25}>25</option>
-      <option value={50}>50</option>
-      <option value={100}>100</option>
-    </select>
-    <span>
-      per page • Showing {startIndex + 1}-{Math.min(endIndex, totalItems)} of {totalItems}
-    </span>
-  </div>
-);
-
-// Pagination Button Component
-const PaginationButton = ({ onClick, disabled, children, active = false }) => (
-  <button
-    onClick={onClick}
-    disabled={disabled}
-    className={`
-      ${active ? 'px-3 py-1.5' : 'p-2'} rounded-lg border-default transition-colors
-      ${
-        disabled
-          ? "surface-muted text-secondary cursor-not-allowed opacity-50"
-          : active
-          ? "accent-bg accent"
-          : "surface text-primary hover:surface-muted"
-      }
-      ${active ? 'text-sm font-medium' : ''}
-    `}
-  >
-    {children}
-  </button>
-);
-
-// Loading Spinner Component
-const LoadingSpinner = ({ message = "Loading..." }) => (
+const LoadingSpinner = () => (
   <div className="flex items-center justify-center py-20">
-    <div className="text-center">
-      <div className="w-12 h-12 border-4 border-[color:var(--accent)]/30 border-t-[color:var(--accent)] rounded-full animate-spin mx-auto mb-4" />
-      <p className="text-secondary">{message}</p>
-    </div>
+    <div className="w-10 h-10 border-3 border-[color:var(--accent)]/30 border-t-[color:var(--accent)] rounded-full animate-spin" />
   </div>
 );
-
-// Table Header Component
-const TableHeader = ({ columns }) => (
-  <thead className="surface-muted text-secondary text-xs uppercase">
-    <tr>
-      {columns.map((col) => (
-        <th key={col} className="px-6 py-4 text-left">
-          {col}
-        </th>
-      ))}
-    </tr>
-  </thead>
-);
-
-// Table Row Component with isolated hover effect
-const TableRow = ({ row, getActions }) => {
-  const [isHovered, setIsHovered] = useState(false);
-
-  return (
-    <tr
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      className={`
-        border-t border-default text-primary
-        transition-colors duration-150
-        ${isHovered ? 'bg-[var(--surface-muted)]' : ''}
-      `}
-    >
-      <td className="px-6 py-4 font-medium">{row.asset_code}</td>
-      <td className="px-6 py-4">{row.make} {row.model}</td>
-      <td className="px-6 py-4">{row.serial_no}</td>
-      <td className="px-6 py-4">{row.vendor || "-"}</td>
-      <td className="px-6 py-4">
-        {row.warranty_years ? `${row.warranty_years} yrs` : "-"}
-      </td>
-      <td className="px-6 py-4">
-        <StatusBadge status={row.status} />
-      </td>
-      <td className="px-6 py-4">
-        <div className="flex flex-wrap gap-2">
-          {getActions(row).map((action, idx) => {
-            const ActionComp = action.component;
-            return <ActionComp key={idx} {...action.props} />;
-          })}
-        </div>
-      </td>
-    </tr>
-  );
-};
 
 /* ============================
    Main Page
@@ -230,18 +84,18 @@ export default function AssetsPage() {
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [downloadLoading, setDownloadLoading] = useState(false);
 
+  // Modal states
+  const [returnModal, setReturnModal] = useState({ open: false, row: null });
+  const [returnLoading, setReturnLoading] = useState(false);
+  const [garbageModal, setGarbageModal] = useState({ open: false, row: null });
+  const [garbageReason, setGarbageReason] = useState("");
+  const [garbageLoading, setGarbageLoading] = useState(false);
+
   useEffect(() => {
     const run = async () => {
       try {
-        const res = await fetch("/api/assets", {
-          credentials: "include",
-        });
-
-        if (res.status === 401) {
-          window.location.href = "/";
-          return;
-        }
-
+        const res = await fetch("/api/assets", { credentials: "include" });
+        if (res.status === 401) { window.location.href = "/"; return; }
         const data = await res.json();
         setRows(Array.isArray(data) ? data : []);
         setState({ loading: false, error: "" });
@@ -261,149 +115,117 @@ export default function AssetsPage() {
 
   const filteredRows = useMemo(() => {
     let result = rows;
-
-    if (statusFilter !== "ALL") {
-      result = result.filter((r) => r.status === statusFilter);
-    }
-
+    if (statusFilter !== "ALL") result = result.filter((r) => r.status === statusFilter);
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase();
-      result = result.filter(
-        (r) =>
-          r.asset_code?.toLowerCase().includes(q) ||
-          r.serial_no?.toLowerCase().includes(q)
+      result = result.filter((r) =>
+        r.asset_code?.toLowerCase().includes(q) ||
+        r.serial_no?.toLowerCase().includes(q) ||
+        r.make?.toLowerCase().includes(q) ||
+        r.model?.toLowerCase().includes(q)
       );
     }
-
     return result;
   }, [rows, statusFilter, searchTerm]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [statusFilter, searchTerm]);
+  useEffect(() => { setCurrentPage(1); }, [statusFilter, searchTerm]);
 
   const totalPages = Math.ceil(filteredRows.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
-  const endIndex = startIndex + itemsPerPage;
-  const paginatedRows = filteredRows.slice(startIndex, endIndex);
+  const paginatedRows = filteredRows.slice(startIndex, startIndex + itemsPerPage);
 
-  const goToPage = (page) => {
-    setCurrentPage(Math.max(1, Math.min(page, totalPages)));
+  // Return handler
+  const handleReturn = async () => {
+    const row = returnModal.row;
+    if (!row?.issue_id) return;
+    setReturnLoading(true);
+    try {
+      const res = await fetch(`/api/issues/${row.issue_id}/return`, {
+        method: "POST", credentials: "include",
+      });
+      if (res.ok) {
+        setRows(prev => prev.map(r =>
+          r.id === row.id ? { ...r, status: "IN_STOCK", issue_id: null } : r
+        ));
+        setReturnModal({ open: false, row: null });
+      } else {
+        alert("Failed to return asset");
+      }
+    } catch {
+      alert("Failed to return asset");
+    } finally {
+      setReturnLoading(false);
+    }
   };
 
-  // Download report function
+  // Garbage handler
+  const handleGarbage = async () => {
+    const row = garbageModal.row;
+    if (!row) return;
+    setGarbageLoading(true);
+    try {
+      const res = await fetch(`/api/assets/${row.id}/garbage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ reason: garbageReason }),
+      });
+      if (res.ok) {
+        setRows(prev => prev.map(r =>
+          r.id === row.id ? { ...r, status: "GARBAGE" } : r
+        ));
+        setGarbageModal({ open: false, row: null });
+        setGarbageReason("");
+      } else {
+        alert("Failed to mark as garbage");
+      }
+    } catch {
+      alert("Failed to mark as garbage");
+    } finally {
+      setGarbageLoading(false);
+    }
+  };
+
+  // Download report
   const downloadReport = async () => {
     setDownloadLoading(true);
-
     try {
-      const res = await fetch("/api/reports?type=assets", {
-        credentials: "include",
-      });
-
-      if (res.status === 401) {
-        window.location.href = "/";
-        return;
-      }
-
-      if (!res.ok) {
-        alert("Failed to generate report");
-        setDownloadLoading(false);
-        return;
-      }
-
+      const res = await fetch("/api/reports?type=assets", { credentials: "include" });
+      if (!res.ok) { alert("Failed to generate report"); return; }
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
-
       const a = document.createElement("a");
-      a.href = url;
-      a.download = "assets-report.csv";
-      a.click();
-
+      a.href = url; a.download = "assets-report.csv"; a.click();
       window.URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error("Failed to download report:", err);
+    } catch {
       alert("Failed to generate report");
     } finally {
       setDownloadLoading(false);
     }
   };
 
-  // Action configurations based on status
   const getActions = (row) => {
     const actions = [
-      {
-        component: ActionButton,
-        props: {
-          onClick: () => router.push(`/dashboard/assets/${row.id}?mode=view`),
-          icon: Eye,
-          label: "View",
-          variant: "default",
-        },
-      },
+      { onClick: () => router.push(`/dashboard/assets/${row.id}?mode=view`), icon: Eye, label: "View", variant: "default" },
     ];
-
     if (row.status !== "GARBAGE") {
-      actions.push({
-        component: ActionButton,
-        props: {
-          onClick: () => router.push(`/dashboard/assets/${row.id}?mode=edit`),
-          icon: Edit,
-          label: "Edit",
-          variant: "primary",
-        },
-      });
+      actions.push({ onClick: () => router.push(`/dashboard/assets/${row.id}?mode=edit`), icon: Edit, label: "Edit", variant: "primary" });
     }
-
     if (row.status === "IN_STOCK") {
       actions.push(
-        {
-          component: ActionButton,
-          props: {
-            onClick: () => router.push(`/dashboard/issues/new?asset=${row.asset_code}`),
-            icon: UserPlus,
-            label: "Issue",
-            variant: "info",
-          },
-        },
-        {
-          component: ActionButton,
-          props: {
-            onClick: () => router.push(`/dashboard/garbage?asset=${row.asset_code}`),
-            icon: Trash2,
-            label: "Garbage",
-            variant: "danger",
-          },
-        }
+        { onClick: () => router.push(`/dashboard/issues/new?asset=${row.asset_code}`), icon: UserPlus, label: "Issue", variant: "info" },
+        { onClick: () => setGarbageModal({ open: true, row }), icon: Trash2, label: "Garbage", variant: "danger" },
       );
     }
-
     if (row.status === "ISSUED") {
       actions.push(
-        {
-          component: ActionButton,
-          props: {
-            onClick: () => router.push(`/dashboard/transfer/new?asset=${row.asset_code}`),
-            icon: ArrowRightLeft,
-            label: "Transfer",
-            variant: "warning",
-          },
-        },
-        {
-          component: ActionButton,
-          props: {
-            onClick: () => router.push(`/dashboard/assets/return?issue=${row.issue_id}`),
-            icon: RotateCcw,
-            label: "Return",
-            variant: "secondary",
-          },
-        }
+        { onClick: () => router.push(`/dashboard/transfer/new?asset=${row.asset_code}`), icon: ArrowRightLeft, label: "Transfer", variant: "warning" },
+        { onClick: () => setReturnModal({ open: true, row }), icon: RotateCcw, label: "Return", variant: "secondary" },
       );
     }
-
     return actions;
   };
 
-  // Filter configuration
   const filters = [
     { key: "ALL", label: "All" },
     { key: "IN_STOCK", label: "In Stock" },
@@ -411,57 +233,32 @@ export default function AssetsPage() {
     { key: "GARBAGE", label: "Garbage" },
   ];
 
-  const tableColumns = [
-    "Asset Code",
-    "Make / Model",
-    "Serial No",
-    "Vendor",
-    "Warranty",
-    "Status",
-    "Actions",
-  ];
-
-  if (state.loading) return <LoadingSpinner message="Loading assets…" />;
-  if (state.error) return <p className="text-danger">{state.error}</p>;
+  if (state.loading) return <LoadingSpinner />;
+  if (state.error) return <p className="text-danger text-center py-8">{state.error}</p>;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
-      className="space-y-6"
-    >
-      {/* Header with Download Button */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-3xl font-bold text-primary">Asset Inventory</h2>
-          <p className="text-secondary text-sm">
-            View and manage all registered assets
-          </p>
+          <h2 className="text-2xl font-bold text-primary">Asset Inventory</h2>
+          <p className="text-sm text-secondary">View and manage all registered assets</p>
         </div>
-        
         <button
           onClick={downloadReport}
           disabled={downloadLoading}
-          className={`
-            px-5 py-2.5 rounded-lg font-semibold
-            gradient-accent text-white
-            hover:opacity-90 transition-opacity
-            flex items-center gap-2
-            disabled:opacity-50 disabled:cursor-not-allowed
-            shadow-md
-          `}
+          className="px-4 py-2 rounded-lg text-sm font-medium gradient-accent text-white hover:opacity-90 transition-opacity flex items-center gap-2 disabled:opacity-50 shadow-md"
         >
-          <Download size={16} />
+          <Download size={15} />
           {downloadLoading ? "Generating..." : "Download Report"}
         </button>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col lg:flex-row gap-4 lg:items-center lg:justify-between">
+      {/* Filters + Search */}
+      <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
         <div className="flex flex-wrap gap-2">
           {filters.map((f) => (
-            <FilterButton
+            <FilterChip
               key={f.key}
               active={statusFilter === f.key}
               label={f.label}
@@ -470,96 +267,185 @@ export default function AssetsPage() {
             />
           ))}
         </div>
-
-        <SearchInput
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search by Asset Code or Serial No"
-        />
+        <div className="relative w-full lg:w-72">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
+          <input
+            type="text"
+            placeholder="Search assets..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 rounded-lg surface border border-default text-sm text-primary placeholder:text-secondary focus:outline-none focus:ring-2 focus:ring-accent-soft transition-shadow"
+          />
+        </div>
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto surface border-default rounded-2xl shadow-xl">
+      <div className="overflow-x-auto surface border border-default rounded-xl">
         <table className="min-w-full text-sm">
-          <TableHeader columns={tableColumns} />
-
+          <thead className="surface-muted">
+            <tr>
+              {["Asset Code", "Make / Model", "Serial No", "Vendor", "Warranty", "Status", "Actions"].map((col) => (
+                <th key={col} className="px-4 py-3 text-left text-xs font-medium text-secondary uppercase tracking-wide">
+                  {col}
+                </th>
+              ))}
+            </tr>
+          </thead>
           <tbody>
             {paginatedRows.length === 0 ? (
               <tr>
-                <td
-                  colSpan={tableColumns.length}
-                  className="px-6 py-8 text-center text-secondary"
-                >
-                  No assets found
-                </td>
+                <td colSpan={7} className="px-4 py-8 text-center text-secondary">No assets found</td>
               </tr>
             ) : (
               paginatedRows.map((r) => (
-                <TableRow key={r.id} row={r} getActions={getActions} />
+                <tr key={r.id} className="border-t border-default hover:surface-muted transition-colors">
+                  <td className="px-4 py-3 font-medium text-primary">{r.asset_code}</td>
+                  <td className="px-4 py-3 text-primary">{r.make} {r.model}</td>
+                  <td className="px-4 py-3 text-primary">{r.serial_no}</td>
+                  <td className="px-4 py-3 text-secondary">{r.vendor || "-"}</td>
+                  <td className="px-4 py-3 text-secondary">{r.warranty_years ? `${r.warranty_years} yrs` : "-"}</td>
+                  <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {getActions(r).map((action, idx) => (
+                        <ActionBtn key={idx} {...action} />
+                      ))}
+                    </div>
+                  </td>
+                </tr>
               ))
             )}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination Controls */}
+      {/* Pagination */}
       {filteredRows.length > 0 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-2">
-          <ItemsPerPageSelect
-            value={itemsPerPage}
-            onChange={(e) => {
-              setItemsPerPage(Number(e.target.value));
-              setCurrentPage(1);
-            }}
-            totalItems={filteredRows.length}
-            startIndex={startIndex}
-            endIndex={endIndex}
-          />
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-sm">
+          <div className="flex items-center gap-2 text-secondary">
+            <span>Show</span>
+            <select
+              value={itemsPerPage}
+              onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+              className="px-2 py-1 rounded-lg surface border border-default text-primary text-sm"
+            >
+              {[5, 10, 25, 50].map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <span>• {startIndex + 1}-{Math.min(startIndex + itemsPerPage, filteredRows.length)} of {filteredRows.length}</span>
+          </div>
 
-          {/* Page navigation */}
-          <div className="flex items-center gap-2">
-            <PaginationButton
-              onClick={() => goToPage(currentPage - 1)}
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
+              className="p-1.5 rounded-lg surface border border-default disabled:opacity-40 hover:surface-muted transition-colors"
             >
-              <ChevronLeft size={18} />
-            </PaginationButton>
-
-            {/* Page numbers */}
-            <div className="flex items-center gap-1">
-              {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
-                let pageNum;
-                if (totalPages <= 7) {
-                  pageNum = i + 1;
-                } else if (currentPage <= 4) {
-                  pageNum = i + 1;
-                } else if (currentPage >= totalPages - 3) {
-                  pageNum = totalPages - 6 + i;
-                } else {
-                  pageNum = currentPage - 3 + i;
-                }
-
-                return (
-                  <PaginationButton
-                    key={pageNum}
-                    onClick={() => goToPage(pageNum)}
-                    active={currentPage === pageNum}
-                  >
-                    {pageNum}
-                  </PaginationButton>
-                );
-              })}
-            </div>
-
-            <PaginationButton
-              onClick={() => goToPage(currentPage + 1)}
+              <ChevronLeft size={16} />
+            </button>
+            {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+              let pageNum;
+              if (totalPages <= 5) pageNum = i + 1;
+              else if (currentPage <= 3) pageNum = i + 1;
+              else if (currentPage >= totalPages - 2) pageNum = totalPages - 4 + i;
+              else pageNum = currentPage - 2 + i;
+              return (
+                <button
+                  key={pageNum}
+                  onClick={() => setCurrentPage(pageNum)}
+                  className={`px-2.5 py-1 rounded-lg text-sm font-medium transition-colors ${
+                    currentPage === pageNum
+                      ? "gradient-accent text-white"
+                      : "text-secondary hover:surface-muted"
+                  }`}
+                >
+                  {pageNum}
+                </button>
+              );
+            })}
+            <button
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
+              className="p-1.5 rounded-lg surface border border-default disabled:opacity-40 hover:surface-muted transition-colors"
             >
-              <ChevronRight size={18} />
-            </PaginationButton>
+              <ChevronRight size={16} />
+            </button>
           </div>
         </div>
       )}
-    </motion.div>
+
+      {/* Return Modal */}
+      <Modal
+        open={returnModal.open}
+        onClose={() => setReturnModal({ open: false, row: null })}
+        title="Return Asset"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-secondary">
+            Are you sure you want to return <span className="text-primary font-medium">{returnModal.row?.asset_code}</span> to inventory?
+          </p>
+          <p className="text-xs text-secondary">
+            This will mark the asset as <span className="accent font-medium">IN STOCK</span> and remove the current issue record.
+          </p>
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => setReturnModal({ open: false, row: null })}
+              className="flex-1 py-2.5 rounded-lg border border-default text-secondary hover:surface-muted transition-colors text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleReturn}
+              disabled={returnLoading}
+              className="flex-1 py-2.5 rounded-lg gradient-accent text-white font-medium hover:opacity-90 transition-opacity text-sm disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <RotateCcw size={14} />
+              {returnLoading ? "Returning..." : "Confirm Return"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Garbage Modal */}
+      <Modal
+        open={garbageModal.open}
+        onClose={() => { setGarbageModal({ open: false, row: null }); setGarbageReason(""); }}
+        title="Mark as Garbage"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-red-500/10 border border-red-500/20">
+            <AlertTriangle size={18} className="text-danger shrink-0 mt-0.5" />
+            <p className="text-sm text-danger">
+              This will permanently mark <span className="font-medium">{garbageModal.row?.asset_code}</span> as garbage. This action cannot be easily undone.
+            </p>
+          </div>
+          <div>
+            <label className="block text-xs text-secondary mb-1.5">Reason / Remarks</label>
+            <input
+              type="text"
+              value={garbageReason}
+              onChange={(e) => setGarbageReason(e.target.value)}
+              placeholder="Damaged, obsolete, end of life..."
+              className="w-full px-3 py-2 rounded-lg surface border border-default text-sm text-primary placeholder:text-secondary focus:outline-none focus:ring-2 focus:ring-accent-soft"
+            />
+          </div>
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => { setGarbageModal({ open: false, row: null }); setGarbageReason(""); }}
+              className="flex-1 py-2.5 rounded-lg border border-default text-secondary hover:surface-muted transition-colors text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleGarbage}
+              disabled={garbageLoading}
+              className="flex-1 py-2.5 rounded-lg bg-red-500 text-white font-medium hover:bg-red-600 transition-colors text-sm disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <Trash2 size={14} />
+              {garbageLoading ? "Processing..." : "Mark as Garbage"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
   );
 }
