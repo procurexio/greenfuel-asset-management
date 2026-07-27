@@ -413,6 +413,7 @@ export default function UsersPage() {
   const [total,       setTotal]       = useState(0);
   const [currentUser, setCurrentUser] = useState(null);
   const [loading,     setLoading]     = useState(true);
+  const [fetching,    setFetching]    = useState(false);
   const [error,       setError]       = useState("");
   const [modal,       setModal]       = useState(null); // { type: 'create'|'edit'|'reset', user? }
   
@@ -439,7 +440,7 @@ export default function UsersPage() {
   }, []);
 
   const fetchUsers = useCallback(async () => {
-    setLoading(true);
+    setFetching(true);
     setError("");
     try {
       const res = await fetch(`/api/users/list?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, { credentials: "include" });
@@ -454,6 +455,7 @@ export default function UsersPage() {
       setError(err.message);
     } finally {
       setLoading(false);
+      setFetching(false);
     }
   }, [currentPage, itemsPerPage, search]);
 
@@ -470,9 +472,10 @@ export default function UsersPage() {
     const timer = setTimeout(() => {
       setSearch(localSearch);
       setCurrentPage(1);
-    }, 300);
+    }, 600);
     return () => clearTimeout(timer);
   }, [localSearch]);
+
 
   const handleDeactivate = async (user) => {
     setActionLoading(true);
@@ -520,10 +523,6 @@ export default function UsersPage() {
 
   const totalPages = Math.ceil(total / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
-
-
-
-
 
   // Frontend auth block
   if (!loading && currentUser && currentUser.role !== "admin") {
@@ -584,7 +583,7 @@ export default function UsersPage() {
       </div>
 
       {/* Table */}
-      <div className="surface border border-default rounded-xl overflow-hidden">
+      <div className={`surface border border-default rounded-xl overflow-hidden transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`}>
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <div className="w-10 h-10 border-3 border-[color:var(--accent)]/30 border-t-[color:var(--accent)] rounded-full animate-spin" />

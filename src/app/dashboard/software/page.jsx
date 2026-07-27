@@ -24,6 +24,7 @@ export default function SoftwarePage() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -76,14 +77,14 @@ export default function SoftwarePage() {
     const timer = setTimeout(() => {
       setSearch(localSearch);
       setCurrentPage(1);
-    }, 300);
+    }, 600);
     return () => clearTimeout(timer);
   }, [localSearch]);
 
   // Fetch paginated software
   useEffect(() => {
     const fetchSoftware = async () => {
-      setLoading(true);
+      setFetching(true);
       try {
         const res = await fetch(`/api/software?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, { credentials: "include" });
         if (res.status === 401) { window.location.href = "/"; return; }
@@ -95,10 +96,12 @@ export default function SoftwarePage() {
         console.error(err);
       } finally {
         setLoading(false);
+        setFetching(false);
       }
     };
     fetchSoftware();
   }, [currentPage, itemsPerPage, search]);
+
 
   const totalPages = Math.ceil(total / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
@@ -209,7 +212,7 @@ export default function SoftwarePage() {
 
       ) : (
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+        <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`}>
 
           {rows.map((s) => {
 

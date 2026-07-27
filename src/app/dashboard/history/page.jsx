@@ -170,6 +170,7 @@ export default function AssetHistory() {
   const [history, setHistory] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [page, setPage] = useState(1);
   const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
@@ -179,13 +180,13 @@ export default function AssetHistory() {
     const timer = setTimeout(() => {
       setSearch(localSearch);
       setPage(1);
-    }, 300);
+    }, 600);
     return () => clearTimeout(timer);
   }, [localSearch]);
 
   useEffect(() => {
     const fetchHistory = async () => {
-      setLoading(true);
+      setFetching(true);
       try {
         const res = await fetch(`/api/history?page=${page}&limit=${PAGE_SIZE}&search=${encodeURIComponent(search)}`, {
           credentials: "include",
@@ -204,10 +205,12 @@ export default function AssetHistory() {
         console.error("Failed to fetch history", err);
       } finally {
         setLoading(false);
+        setFetching(false);
       }
     };
     fetchHistory();
   }, [page, search]);
+
 
   // Event configuration
   const eventConfig = useMemo(
@@ -311,15 +314,18 @@ export default function AssetHistory() {
       </PageHeader>
 
       {/* Timeline */}
-      <Timeline isEmpty={history.length === 0}>
-        {history.map((item) => (
-          <TimelineItem
-            key={item.id}
-            item={item}
-            config={eventConfig[item.event_type] || {}}
-          />
-        ))}
-      </Timeline>
+      <div className={`transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`}>
+        <Timeline isEmpty={history.length === 0}>
+          {history.map((item) => (
+            <TimelineItem
+              key={item.id}
+              item={item}
+              config={eventConfig[item.event_type] || {}}
+            />
+          ))}
+        </Timeline>
+      </div>
+
 
       {/* Pagination */}
       <Pagination

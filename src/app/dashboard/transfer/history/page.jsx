@@ -168,6 +168,7 @@ export default function AssetTransferHistory() {
   const [transfers, setTransfers] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -178,13 +179,13 @@ export default function AssetTransferHistory() {
     const timer = setTimeout(() => {
       setSearch(localSearch);
       setCurrentPage(1);
-    }, 300);
+    }, 600);
     return () => clearTimeout(timer);
   }, [localSearch]);
 
   useEffect(() => {
     async function fetchTransfers() {
-      setLoading(true);
+      setFetching(true);
       try {
         const res = await fetch(`/api/transfers?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, {
           credentials: "include",
@@ -204,10 +205,12 @@ export default function AssetTransferHistory() {
         console.error("Failed to load transfers:", err);
       } finally {
         setLoading(false);
+        setFetching(false);
       }
     }
     fetchTransfers();
   }, [currentPage, itemsPerPage, search]);
+
 
   // Status configuration
   const statusConfig = useMemo(() => ({
@@ -262,7 +265,8 @@ export default function AssetTransferHistory() {
       </PageHeader>
 
       {/* Table */}
-      <Table columns={tableColumns} emptyMessage="No transfers found">
+      <div className={`transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`}>
+        <Table columns={tableColumns} emptyMessage="No transfers found">
         {transfers.length > 0 ? (
           <>
             {transfers.map((transfer, idx) => (
@@ -291,6 +295,8 @@ export default function AssetTransferHistory() {
           </>
         )}
       </Table>
+      </div>
+
 
       {/* Pagination Footer */}
       {total > 0 && (

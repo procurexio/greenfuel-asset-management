@@ -10,6 +10,7 @@ export default function AssetIssuesList() {
   const [issues, setIssues] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -33,13 +34,13 @@ export default function AssetIssuesList() {
     const timer = setTimeout(() => {
       setSearch(localSearch);
       setCurrentPage(1);
-    }, 300);
+    }, 600);
     return () => clearTimeout(timer);
   }, [localSearch]);
 
   useEffect(() => {
     const fetchIssues = async () => {
-      setLoading(true);
+      setFetching(true);
       try {
         const res = await fetch(`/api/issues?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, { credentials: "include" });
         if (res.status === 401) { window.location.href = "/"; return; }
@@ -48,10 +49,14 @@ export default function AssetIssuesList() {
         setIssues(result.data || []);
         setTotal(result.total || 0);
       } catch (err) { console.error("Failed to fetch issues", err); }
-      finally { setLoading(false); }
+      finally {
+        setLoading(false);
+        setFetching(false);
+      }
     };
     fetchIssues();
   }, [currentPage, itemsPerPage, search]);
+
 
   const totalPages = Math.ceil(total / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
@@ -98,8 +103,9 @@ export default function AssetIssuesList() {
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto surface border border-default rounded-xl">
+      <div className={`overflow-x-auto surface border border-default rounded-xl transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`}>
         {total === 0 ? (
+
           <div className="p-10 text-center text-secondary h-[49px]">No issued assets found</div>
         ) : (
           <table className="min-w-full text-sm">

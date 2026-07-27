@@ -79,6 +79,7 @@ export default function AssetsPage() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [state, setState] = useState({ loading: true, error: "" });
+  const [fetching, setFetching] = useState(false);
   const [userRole, setUserRole] = useState(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
   
@@ -145,13 +146,13 @@ export default function AssetsPage() {
     const timer = setTimeout(() => {
       setSearchTerm(localSearch);
       setCurrentPage(1); // Reset page to 1 on search
-    }, 300);
+    }, 600);
     return () => clearTimeout(timer);
   }, [localSearch]);
 
   // Main data fetcher
   const fetchAssets = useCallback(async () => {
-    setState((s) => ({ ...s, loading: true }));
+    setFetching(true);
     try {
       const res = await fetch(
         `/api/assets?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(
@@ -167,12 +168,15 @@ export default function AssetsPage() {
       setState({ loading: false, error: "" });
     } catch (err) {
       setState({ loading: false, error: err.message });
+    } finally {
+      setFetching(false);
     }
   }, [currentPage, itemsPerPage, searchTerm, statusFilter]);
 
   useEffect(() => {
     fetchAssets();
   }, [fetchAssets]);
+
 
   // Reset page when filter status changes
   useEffect(() => {
@@ -332,7 +336,7 @@ export default function AssetsPage() {
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto surface border border-default rounded-xl">
+      <div className={`overflow-x-auto surface border border-default rounded-xl transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`}>
         <table className="min-w-full text-sm">
           <thead className="surface-muted">
             <tr>
