@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   Eye, Edit, UserPlus, ArrowRightLeft, Trash2, RotateCcw,
@@ -77,10 +77,15 @@ const LoadingSpinner = () => (
 export default function AssetsPage() {
   const router = useRouter();
   const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
   const [state, setState] = useState({ loading: true, error: "" });
   const [userRole, setUserRole] = useState(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  
+  // Search states
+  const [localSearch, setLocalSearch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [downloadLoading, setDownloadLoading] = useState(false);
@@ -92,53 +97,92 @@ export default function AssetsPage() {
   const [garbageReason, setGarbageReason] = useState("");
   const [garbageLoading, setGarbageLoading] = useState(false);
 
+  // Stats count state for filter chips
+  const [counts, setCounts] = useState({
+    ALL: 0,
+    IN_STOCK: 0,
+    ISSUED: 0,
+    GARBAGE: 0,
+  });
+
+  // Fetch current user details once on mount
   useEffect(() => {
-    const run = async () => {
-      try {
-        const [res, meRes] = await Promise.all([
-          fetch("/api/assets", { credentials: "include" }),
-          fetch("/api/auth/me", { credentials: "include" })
-        ]);
-        if (res.status === 401 || meRes.status === 401) { window.location.href = "/"; return; }
-        const data = await res.json();
-        const meData = await meRes.json();
-        setRows(Array.isArray(data) ? data : []);
-        setUserRole(meData.role);
-        setState({ loading: false, error: "" });
-      } catch {
-        setState({ loading: false, error: "Failed to load assets" });
-      }
-    };
-    run();
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((r) => {
+        if (r.status === 401) { window.location.href = "/"; return null; }
+        return r.json();
+      })
+      .then((data) => {
+        if (data) setUserRole(data.role);
+      })
+      .catch(() => {});
   }, []);
 
-  const counts = useMemo(() => ({
-    ALL: rows.length,
-    IN_STOCK: rows.filter((r) => r.status === "IN_STOCK").length,
-    ISSUED: rows.filter((r) => r.status === "ISSUED").length,
-    GARBAGE: rows.filter((r) => r.status === "GARBAGE").length,
-  }), [rows]);
-
-  const filteredRows = useMemo(() => {
-    let result = rows;
-    if (statusFilter !== "ALL") result = result.filter((r) => r.status === statusFilter);
-    if (searchTerm.trim()) {
-      const q = searchTerm.toLowerCase();
-      result = result.filter((r) =>
-        r.asset_code?.toLowerCase().includes(q) ||
-        r.serial_no?.toLowerCase().includes(q) ||
-        r.make?.toLowerCase().includes(q) ||
-        r.model?.toLowerCase().includes(q)
-      );
+  // Fetch counts from dashboard stats API to keep filter counts accurate
+  const fetchCounts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard/stats", { credentials: "include" });
+      if (res.ok) {
+        const stats = await res.json();
+        setCounts({
+          ALL: stats.totalAssets || 0,
+          IN_STOCK: stats.inStockAssets || 0,
+          ISSUED: stats.issuedAssets || 0,
+          GARBAGE: stats.garbageAssets || 0,
+        });
+      }
+    } catch (err) {
+      console.error("Failed to load asset stats", err);
     }
-    return result;
-  }, [rows, statusFilter, searchTerm]);
+  }, []);
 
-  useEffect(() => { setCurrentPage(1); }, [statusFilter, searchTerm]);
+  useEffect(() => {
+    fetchCounts();
+  }, [fetchCounts]);
 
-  const totalPages = Math.ceil(filteredRows.length / itemsPerPage);
+  // Debounce search input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchTerm(localSearch);
+      setCurrentPage(1); // Reset page to 1 on search
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [localSearch]);
+
+  // Main data fetcher
+  const fetchAssets = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true }));
+    try {
+      const res = await fetch(
+        `/api/assets?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(
+          searchTerm
+        )}&status=${statusFilter}`,
+        { credentials: "include" }
+      );
+      if (res.status === 401) { window.location.href = "/"; return; }
+      if (!res.ok) throw new Error("Failed to load assets");
+      const result = await res.json();
+      setRows(result.data || []);
+      setTotal(result.total || 0);
+      setState({ loading: false, error: "" });
+    } catch (err) {
+      setState({ loading: false, error: err.message });
+    }
+  }, [currentPage, itemsPerPage, searchTerm, statusFilter]);
+
+  useEffect(() => {
+    fetchAssets();
+  }, [fetchAssets]);
+
+  // Reset page when filter status changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter]);
+
+  const totalPages = Math.ceil(total / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedRows = filteredRows.slice(startIndex, startIndex + itemsPerPage);
+  const paginatedRows = rows; // Already paginated from server
+
 
   // Return handler
   const handleReturn = async () => {
@@ -280,8 +324,8 @@ export default function AssetsPage() {
           <input
             type="text"
             placeholder="Search assets..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            value={localSearch}
+            onChange={(e) => setLocalSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 rounded-lg surface border border-default text-sm text-primary placeholder:text-secondary focus:outline-none focus:ring-2 focus:ring-accent-soft transition-shadow"
           />
         </div>
@@ -301,34 +345,48 @@ export default function AssetsPage() {
           </thead>
           <tbody>
             {paginatedRows.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-secondary">No assets found</td>
-              </tr>
-            ) : (
-              paginatedRows.map((r) => (
-                <tr key={r.id} className="border-t border-default hover:surface-muted transition-colors">
-                  <td className="px-4 py-3 font-medium text-primary">{r.asset_code}</td>
-                  <td className="px-4 py-3 text-primary">{r.make} {r.model}</td>
-                  <td className="px-4 py-3 text-primary">{r.serial_no}</td>
-                  <td className="px-4 py-3 text-secondary">{r.vendor || "-"}</td>
-                  <td className="px-4 py-3 text-secondary">{r.warranty_years ? `${r.warranty_years} yrs` : "-"}</td>
-                  <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {getActions(r).map((action, idx) => (
-                        <ActionBtn key={idx} {...action} />
-                      ))}
-                    </div>
-                  </td>
+              <>
+                <tr>
+                  <td colSpan={7} className="px-4 py-8 text-center text-secondary h-[53px]">No assets found</td>
                 </tr>
-              ))
+                {Array.from({ length: itemsPerPage - 1 }).map((_, idx) => (
+                  <tr key={`empty-${idx}`} className="border-t border-default h-[53px]">
+                    <td colSpan={7} className="px-4 py-3">&nbsp;</td>
+                  </tr>
+                ))}
+              </>
+            ) : (
+              <>
+                {paginatedRows.map((r) => (
+                  <tr key={r.id} className="border-t border-default hover:surface-muted transition-colors h-[53px]">
+                    <td className="px-4 py-3 font-medium text-primary">{r.asset_code}</td>
+                    <td className="px-4 py-3 text-primary">{r.make} {r.model}</td>
+                    <td className="px-4 py-3 text-primary">{r.serial_no}</td>
+                    <td className="px-4 py-3 text-secondary">{r.vendor || "-"}</td>
+                    <td className="px-4 py-3 text-secondary">{r.warranty_years ? `${r.warranty_years} yrs` : "-"}</td>
+                    <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {getActions(r).map((action, idx) => (
+                          <ActionBtn key={idx} {...action} />
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {itemsPerPage - paginatedRows.length > 0 && Array.from({ length: itemsPerPage - paginatedRows.length }).map((_, idx) => (
+                  <tr key={`empty-${idx}`} className="border-t border-default h-[53px]">
+                    <td colSpan={7} className="px-4 py-3">&nbsp;</td>
+                  </tr>
+                ))}
+              </>
             )}
           </tbody>
         </table>
       </div>
 
       {/* Pagination */}
-      {filteredRows.length > 0 && (
+      {total > 0 && (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-sm">
           <div className="flex items-center gap-2 text-secondary">
             <span>Show</span>
@@ -339,8 +397,9 @@ export default function AssetsPage() {
             >
               {[5, 10, 25, 50].map(v => <option key={v} value={v}>{v}</option>)}
             </select>
-            <span>• {startIndex + 1}-{Math.min(startIndex + itemsPerPage, filteredRows.length)} of {filteredRows.length}</span>
+            <span>• {startIndex + 1}-{Math.min(startIndex + itemsPerPage, total)} of {total}</span>
           </div>
+
 
           <div className="flex items-center gap-1">
             <button

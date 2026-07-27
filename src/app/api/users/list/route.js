@@ -15,17 +15,64 @@ export async function GET(req) {
       return NextResponse.json({ message: permCheck.error }, { status: 403 });
     }
 
-    const [users] = await pool.query(
-      `SELECT u.id, u.email, u.first_name, u.last_name, u.department,
+    const { searchParams } = new URL(req.url);
+    const hasPage = searchParams.has("page");
+    const page = parseInt(searchParams.get("page") || "1", 10);
+    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const search = searchParams.get("search") || "";
+
+    let whereClauses = [];
+    let queryParams = [];
+
+    if (search.trim()) {
+      whereClauses.push("(u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ? OR u.department LIKE ? OR r.name LIKE ?)");
+      const searchWild = `%${search}%`;
+      queryParams.push(searchWild, searchWild, searchWild, searchWild, searchWild);
+    }
+
+    const whereSql = whereClauses.length > 0 ? " WHERE " + whereClauses.join(" AND ") : "";
+
+    if (!hasPage) {
+      const query = `
+        SELECT u.id, u.email, u.first_name, u.last_name, u.department,
+                r.name AS role, u.status, u.must_change_password, u.created_at
+        FROM users u
+        INNER JOIN roles r ON u.role_id = r.id
+        ${whereSql}
+        ORDER BY u.created_at DESC
+      `;
+      const [users] = await pool.query(query, queryParams);
+      return NextResponse.json(users, { status: 200 });
+    }
+
+    // Get total count
+    const countQuery = `
+      SELECT COUNT(*) AS total
+      FROM users u
+      INNER JOIN roles r ON u.role_id = r.id
+      ${whereSql}
+    `;
+    const [[{ total }]] = await pool.query(countQuery, queryParams);
+
+
+    // Get paginated rows
+    const query = `
+      SELECT u.id, u.email, u.first_name, u.last_name, u.department,
               r.name AS role, u.status, u.must_change_password, u.created_at
        FROM users u
        INNER JOIN roles r ON u.role_id = r.id
-       ORDER BY u.created_at DESC`
-    );
+       ${whereSql}
+       ORDER BY u.created_at DESC
+       LIMIT ? OFFSET ?
+    `;
 
-    return NextResponse.json(users, { status: 200 });
+    const offset = (page - 1) * limit;
+    const [users] = await pool.query(query, [...queryParams, limit, offset]);
+
+    return NextResponse.json({ data: users, total }, { status: 200 });
   } catch (err) {
     console.error("GET /api/users/list error:", err);
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }
+

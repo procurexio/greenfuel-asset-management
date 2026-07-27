@@ -29,14 +29,17 @@ const LoadingSpinner = ({ message = "Loading..." }) => (
   </div>
 );
 
-// Page Header Component
-const PageHeader = ({ icon: Icon, title, subtitle }) => (
-  <div>
-    <h2 className="text-3xl font-bold text-primary flex items-center gap-2">
-      <Icon className="accent" size={26} />
-      {title}
-    </h2>
-    <p className="text-sm text-secondary">{subtitle}</p>
+// // Page Header Component
+const PageHeader = ({ icon: Icon, title, subtitle, children }) => (
+  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div>
+      <h2 className="text-3xl font-bold text-primary flex items-center gap-2">
+        <Icon className="accent" size={26} />
+        {title}
+      </h2>
+      <p className="text-sm text-secondary">{subtitle}</p>
+    </div>
+    {children}
   </div>
 );
 
@@ -49,7 +52,7 @@ const TimelineItem = ({ item, config }) => {
       initial={{ opacity: 0, x: -8 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.2 }}
-      className="relative mb-10"
+      className="relative mb-10 last:mb-0"
     >
       {/* Icon */}
       <div
@@ -155,23 +158,36 @@ const Pagination = ({ currentPage, totalPages, onPageChange }) => {
 
 // Timeline Container Component
 const Timeline = ({ children, isEmpty }) => (
-  <div className="relative pl-10 border-l border-default">
+  <div className="relative pl-10 border-l border-default min-h-[550px]">
     {isEmpty ? <EmptyState message="No history records found" /> : children}
   </div>
 );
 
 /* ============================
    Main Component
-============================ */
+ ============================ */
 export default function AssetHistory() {
   const [history, setHistory] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [localSearch, setLocalSearch] = useState("");
+  const [search, setSearch] = useState("");
+
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(localSearch);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [localSearch]);
 
   useEffect(() => {
     const fetchHistory = async () => {
+      setLoading(true);
       try {
-        const res = await fetch("/api/history", {
+        const res = await fetch(`/api/history?page=${page}&limit=${PAGE_SIZE}&search=${encodeURIComponent(search)}`, {
           credentials: "include",
         });
 
@@ -180,8 +196,10 @@ export default function AssetHistory() {
           return;
         }
 
-        const data = await res.json();
-        setHistory(data);
+        if (!res.ok) throw new Error("Failed to load history");
+        const result = await res.json();
+        setHistory(result.data || []);
+        setTotal(result.total || 0);
       } catch (err) {
         console.error("Failed to fetch history", err);
       } finally {
@@ -189,7 +207,7 @@ export default function AssetHistory() {
       }
     };
     fetchHistory();
-  }, []);
+  }, [page, search]);
 
   // Event configuration
   const eventConfig = useMemo(
@@ -249,11 +267,7 @@ export default function AssetHistory() {
   );
 
   // Pagination calculations
-  const totalPages = Math.ceil(history.length / PAGE_SIZE);
-  const paginatedHistory = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
-    return history.slice(start, start + PAGE_SIZE);
-  }, [history, page]);
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   if (loading) return <LoadingSpinner message="Loading history…" />;
 
@@ -269,11 +283,36 @@ export default function AssetHistory() {
         icon={History}
         title="Asset Activity History"
         subtitle="Complete audit trail of all asset-related actions"
-      />
+      >
+        <div className="relative w-full md:w-72">
+          <ChevronLeft size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary pointer-events-none opacity-0" />
+          {/* standard search icon */}
+          <svg
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+            />
+          </svg>
+          <input
+            type="text"
+            placeholder="Search history..."
+            value={localSearch}
+            onChange={(e) => setLocalSearch(e.target.value)}
+            className="w-full pl-9 pr-4 py-2.5 rounded-xl surface border border-default text-sm text-primary placeholder:text-secondary focus:outline-none focus:ring-2 focus:ring-accent-soft transition-shadow"
+          />
+        </div>
+      </PageHeader>
 
       {/* Timeline */}
-      <Timeline isEmpty={paginatedHistory.length === 0}>
-        {paginatedHistory.map((item) => (
+      <Timeline isEmpty={history.length === 0}>
+        {history.map((item) => (
           <TimelineItem
             key={item.id}
             item={item}

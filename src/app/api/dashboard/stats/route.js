@@ -28,12 +28,32 @@ export async function GET(req) {
       `SELECT COUNT(*) AS inStockAssets FROM assets WHERE status = 'IN_STOCK'`
     );
 
+    const [[{ totalSoftware }]] = await pool.query(
+      `SELECT COUNT(*) AS totalSoftware FROM software WHERE deleted_at IS NULL`
+    );
+
+    const [[{ totalLicenses }]] = await pool.query(
+      `SELECT COALESCE(SUM(seats_total), 0) AS totalLicenses FROM software WHERE deleted_at IS NULL`
+    );
+
+    const [[{ usedLicenses }]] = await pool.query(
+      `SELECT COALESCE(SUM(seats_used), 0) AS usedLicenses FROM software WHERE deleted_at IS NULL`
+    );
+
+    const [[{ highUsage }]] = await pool.query(
+      `SELECT COUNT(*) AS highUsage FROM software WHERE deleted_at IS NULL AND seats_total > 0 AND (seats_used / seats_total) > 0.8`
+    );
+
     return new Response(
       JSON.stringify({
         totalAssets,
         issuedAssets,
         inStockAssets,
         garbageAssets,
+        totalSoftware,
+        totalLicenses,
+        usedLicenses,
+        highUsage,
       }),
       { status: 200 }
     );
@@ -45,3 +65,4 @@ export async function GET(req) {
     );
   }
 }
+

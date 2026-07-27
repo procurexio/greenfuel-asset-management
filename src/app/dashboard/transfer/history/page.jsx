@@ -166,13 +166,27 @@ const FooterStats = ({ transfers }) => {
 ============================ */
 export default function AssetTransferHistory() {
   const [transfers, setTransfers] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(localSearch);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [localSearch]);
 
   useEffect(() => {
     async function fetchTransfers() {
+      setLoading(true);
       try {
-        const res = await fetch("/api/transfers", {
+        const res = await fetch(`/api/transfers?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, {
           credentials: "include",
         });
 
@@ -183,8 +197,9 @@ export default function AssetTransferHistory() {
 
         if (!res.ok) throw new Error("Failed to fetch transfers");
 
-        const data = await res.json();
-        setTransfers(data);
+        const result = await res.json();
+        setTransfers(result.data || []);
+        setTotal(result.total || 0);
       } catch (err) {
         console.error("Failed to load transfers:", err);
       } finally {
@@ -192,7 +207,7 @@ export default function AssetTransferHistory() {
       }
     }
     fetchTransfers();
-  }, []);
+  }, [currentPage, itemsPerPage, search]);
 
   // Status configuration
   const statusConfig = useMemo(() => ({
@@ -210,19 +225,6 @@ export default function AssetTransferHistory() {
     },
   }), []);
 
-  // Filtered transfers based on search
-  const filtered = useMemo(() => {
-    if (!search.trim()) return transfers;
-    
-    const query = search.toLowerCase();
-    return transfers.filter(
-      (t) =>
-        t.asset_code?.toLowerCase().includes(query) ||
-        t.make?.toLowerCase().includes(query) ||
-        t.model?.toLowerCase().includes(query)
-    );
-  }, [transfers, search]);
-
   // Table columns configuration
   const tableColumns = [
     "Asset Code",
@@ -233,6 +235,9 @@ export default function AssetTransferHistory() {
     "Date",
     "Status",
   ];
+
+  const totalPages = Math.ceil(total / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
 
   if (loading) return <LoadingSpinner message="Loading transfers…" />;
 
@@ -250,26 +255,82 @@ export default function AssetTransferHistory() {
         subtitle="Complete record of all asset transfers between employees"
       >
         <SearchInput
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={localSearch}
+          onChange={(e) => setLocalSearch(e.target.value)}
           placeholder="Search transfers..."
         />
       </PageHeader>
 
       {/* Table */}
       <Table columns={tableColumns} emptyMessage="No transfers found">
-        {filtered.length > 0 &&
-          filtered.map((transfer, idx) => (
-            <TransferTableRow
-              key={idx}
-              transfer={transfer}
-              statusConfig={statusConfig}
-            />
-          ))}
+        {transfers.length > 0 ? (
+          <>
+            {transfers.map((transfer, idx) => (
+              <TransferTableRow
+                key={idx}
+                transfer={transfer}
+                statusConfig={statusConfig}
+              />
+            ))}
+            {itemsPerPage - transfers.length > 0 && Array.from({ length: itemsPerPage - transfers.length }).map((_, idx) => (
+              <tr key={`empty-${idx}`} className="border-t border-default h-[53px]">
+                <td colSpan={7} className="px-6 py-4">&nbsp;</td>
+              </tr>
+            ))}
+          </>
+        ) : (
+          <>
+            <tr>
+              <td colSpan={7} className="px-6 py-8 text-center text-secondary h-[53px]">No transfers found</td>
+            </tr>
+            {Array.from({ length: itemsPerPage - 1 }).map((_, idx) => (
+              <tr key={`empty-${idx}`} className="border-t border-default h-[53px]">
+                <td colSpan={7} className="px-6 py-4">&nbsp;</td>
+              </tr>
+            ))}
+          </>
+        )}
       </Table>
 
+      {/* Pagination Footer */}
+      {total > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-sm">
+          <div className="flex items-center gap-2 text-secondary">
+            <span>Show</span>
+            <select
+              value={itemsPerPage}
+              onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+              className="px-2 py-1 rounded-lg surface border border-default text-primary text-sm"
+            >
+              {[5, 10, 25, 50].map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <span>• {startIndex + 1}-{Math.min(startIndex + itemsPerPage, total)} of {total}</span>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
+              >
+                Prev
+              </button>
+              <span className="text-secondary px-2">Page {currentPage} of {totalPages}</span>
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Footer Stats */}
-      <FooterStats transfers={filtered} />
+      <FooterStats transfers={transfers} />
     </motion.div>
   );
 }

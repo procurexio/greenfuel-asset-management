@@ -12,7 +12,56 @@ export async function GET(req) {
   }
 
   try {
-    const [rows] = await pool.query(`
+    const { searchParams } = new URL(req.url);
+    const hasPage = searchParams.has("page");
+    const page = parseInt(searchParams.get("page") || "1", 10);
+    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const search = searchParams.get("search") || "";
+
+    let whereClauses = [];
+    let queryParams = [];
+
+    if (search.trim()) {
+      whereClauses.push("(t.asset_code LIKE ? OR a.make LIKE ? OR a.model LIKE ?)");
+      const searchWild = `%${search}%`;
+      queryParams.push(searchWild, searchWild, searchWild);
+    }
+
+    const whereSql = whereClauses.length > 0 ? " WHERE " + whereClauses.join(" AND ") : "";
+
+    if (!hasPage) {
+      const query = `
+        SELECT 
+          t.id,
+          t.asset_code,
+          t.from_emp_code,
+          t.to_emp_code,
+          t.transfer_date,
+          t.status,
+          a.make,
+          a.model,
+          a.serial_no
+        FROM transfers t
+        LEFT JOIN assets a ON a.asset_code = t.asset_code
+        ${whereSql}
+        ORDER BY t.created_at DESC
+      `;
+      const [rows] = await pool.query(query, queryParams);
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }
+
+    // Get total count
+    const countQuery = `
+      SELECT COUNT(*) AS total
+      FROM transfers t
+      LEFT JOIN assets a ON a.asset_code = t.asset_code
+      ${whereSql}
+    `;
+    const [[{ total }]] = await pool.query(countQuery, queryParams);
+
+
+    // Get paginated rows
+    const query = `
       SELECT 
         t.id,
         t.asset_code,
@@ -25,10 +74,15 @@ export async function GET(req) {
         a.serial_no
       FROM transfers t
       LEFT JOIN assets a ON a.asset_code = t.asset_code
+      ${whereSql}
       ORDER BY t.created_at DESC
-    `);
+      LIMIT ? OFFSET ?
+    `;
 
-    return new Response(JSON.stringify(rows), { status: 200 });
+    const offset = (page - 1) * limit;
+    const [rows] = await pool.query(query, [...queryParams, limit, offset]);
+
+    return new Response(JSON.stringify({ data: rows, total }), { status: 200 });
   } catch (err) {
     console.error("GET /api/transfers error:", err);
     return new Response(
@@ -37,6 +91,7 @@ export async function GET(req) {
     );
   }
 }
+
 
 /* ============================
    POST — Transfer asset immediately

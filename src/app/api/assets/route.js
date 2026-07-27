@@ -11,7 +11,71 @@ export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
     const availableOnly = searchParams.get("available") === "true";
+    const hasPage = searchParams.has("page");
 
+
+    const page = parseInt(searchParams.get("page") || "1", 10);
+    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const search = searchParams.get("search") || "";
+    const status = searchParams.get("status") || "ALL";
+
+    let whereClauses = [];
+    let queryParams = [];
+
+    if (availableOnly) {
+      whereClauses.push("a.status = 'IN_STOCK'");
+    } else if (status !== "ALL") {
+      whereClauses.push("a.status = ?");
+      queryParams.push(status);
+    }
+
+    if (search.trim()) {
+      whereClauses.push("(a.asset_code LIKE ? OR a.serial_no LIKE ? OR a.make LIKE ? OR a.model LIKE ? OR a.vendor LIKE ?)");
+      const searchWild = `%${search}%`;
+      queryParams.push(searchWild, searchWild, searchWild, searchWild, searchWild);
+    }
+
+    const whereSql = whereClauses.length > 0 ? " WHERE " + whereClauses.join(" AND ") : "";
+
+    if (!hasPage) {
+      let query = `
+        SELECT
+          a.id,
+          a.asset_code,
+          a.make,
+          a.model,
+          a.serial_no,
+          a.po_no,
+          a.invoice_no,
+          a.invoice_date,
+          a.amount,
+          a.vendor,
+          a.warranty_years,
+          a.warranty_start,
+          a.warranty_end,
+          a.status,
+          a.created_at,
+          (
+            SELECT i.id
+            FROM issues i
+            WHERE i.asset_code = a.asset_code
+            ORDER BY i.created_at DESC
+            LIMIT 1
+          ) AS issue_id
+        FROM assets a
+        ${whereSql}
+        ORDER BY a.created_at DESC
+      `;
+      const [rows] = await pool.query(query, queryParams);
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }
+
+    // Get total count
+    const countQuery = `SELECT COUNT(*) AS total FROM assets a ${whereSql}`;
+    const [[{ total }]] = await pool.query(countQuery, queryParams);
+
+
+    // Get paginated rows
     let query = `
       SELECT
         a.id,
@@ -40,16 +104,15 @@ export async function GET(req) {
         ) AS issue_id
 
       FROM assets a
+      ${whereSql}
+      ORDER BY a.created_at DESC
+      LIMIT ? OFFSET ?
     `;
 
-    if (availableOnly) {
-      query += ` WHERE a.status = 'IN_STOCK'`;
-    }
+    const offset = (page - 1) * limit;
+    const [rows] = await pool.query(query, [...queryParams, limit, offset]);
 
-    query += ` ORDER BY a.created_at DESC`;
-
-    const [rows] = await pool.query(query);
-    return new Response(JSON.stringify(rows), { status: 200 });
+    return new Response(JSON.stringify({ data: rows, total }), { status: 200 });
   } catch (err) {
     console.error("GET /api/assets error:", err);
     return new Response(
@@ -58,6 +121,7 @@ export async function GET(req) {
     );
   }
 }
+
 
 /* ============================
    POST — Register asset

@@ -17,10 +17,60 @@ export async function GET(req) {
 
   try {
     const { searchParams } = new URL(req.url);
+    const hasPage = searchParams.has("page");
 
     const assetId = searchParams.get("asset_id");
     const onlyAvailable = searchParams.get("available") === "true";
+    const page = parseInt(searchParams.get("page") || "1", 10);
+    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const search = searchParams.get("search") || "";
 
+    let whereClauses = ["s.deleted_at IS NULL"];
+    let queryParams = [];
+
+    if (onlyAvailable) {
+      whereClauses.push("s.seats_used < s.seats_total");
+    }
+
+    if (assetId) {
+      whereClauses.push(`
+        s.id NOT IN (
+          SELECT sa.software_id
+          FROM software_assignments sa
+          WHERE sa.asset_id = ?
+          AND sa.removed_at IS NULL
+        )
+      `);
+      queryParams.push(assetId);
+    }
+
+    if (search.trim()) {
+      whereClauses.push("(s.name LIKE ? OR s.vendor LIKE ?)");
+      const searchWild = `%${search}%`;
+      queryParams.push(searchWild, searchWild);
+    }
+
+    const whereSql = " WHERE " + whereClauses.join(" AND ");
+
+    if (!hasPage) {
+      let query = `
+        SELECT
+          s.id, s.name, s.version, s.vendor, s.license_type, s.license_key,
+          s.purchase_date, s.expiry_date, s.seats_total, s.seats_used, s.created_at
+        FROM software s
+        ${whereSql}
+        ORDER BY s.created_at DESC
+      `;
+      const [rows] = await pool.query(query, queryParams);
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }
+
+    // Get total count
+    const countQuery = `SELECT COUNT(*) AS total FROM software s ${whereSql}`;
+    const [[{ total }]] = await pool.query(countQuery, queryParams);
+
+
+    // Get paginated rows
     let query = `
       SELECT
         s.id,
@@ -35,32 +85,15 @@ export async function GET(req) {
         s.seats_used,
         s.created_at
       FROM software s
-      WHERE s.deleted_at IS NULL
+      ${whereSql}
+      ORDER BY s.created_at DESC
+      LIMIT ? OFFSET ?
     `;
 
-    const params = [];
+    const offset = (page - 1) * limit;
+    const [rows] = await pool.query(query, [...queryParams, limit, offset]);
 
-    if (onlyAvailable) {
-      query += ` AND s.seats_used < s.seats_total `;
-    }
-
-    if (assetId) {
-      query += `
-        AND s.id NOT IN (
-          SELECT sa.software_id
-          FROM software_assignments sa
-          WHERE sa.asset_id = ?
-          AND sa.removed_at IS NULL
-        )
-      `;
-      params.push(assetId);
-    }
-
-    query += ` ORDER BY s.created_at DESC`;
-
-    const [rows] = await pool.query(query, params);
-
-    return new Response(JSON.stringify(rows), { status: 200 });
+    return new Response(JSON.stringify({ data: rows, total }), { status: 200 });
 
   } catch (err) {
     console.error("GET /api/software error:", err);
@@ -70,6 +103,7 @@ export async function GET(req) {
     );
   }
 }
+
 
 
 /* ============================

@@ -410,11 +410,18 @@ function ResetPasswordModal({ user, onClose }) {
 =========================== */
 export default function UsersPage() {
   const [users,       setUsers]       = useState([]);
+  const [total,       setTotal]       = useState(0);
   const [currentUser, setCurrentUser] = useState(null);
   const [loading,     setLoading]     = useState(true);
   const [error,       setError]       = useState("");
   const [modal,       setModal]       = useState(null); // { type: 'create'|'edit'|'reset', user? }
   
+  // Pagination & Search states
+  const [localSearch, setLocalSearch] = useState("");
+  const [search,      setSearch]      = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
   // Custom confirm modals
   const [confirmModal, setConfirmModal] = useState({ open: false, type: "", user: null });
   const [actionLoading, setActionLoading] = useState(false);
@@ -435,26 +442,37 @@ export default function UsersPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/users/list", { credentials: "include" });
+      const res = await fetch(`/api/users/list?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, { credentials: "include" });
       if (!res.ok) {
         const d = await res.json();
         throw new Error(d.message || "Failed to load users");
       }
-      setUsers(await res.json());
+      const result = await res.json();
+      setUsers(result.data || []);
+      setTotal(result.total || 0);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currentPage, itemsPerPage, search]);
 
   useEffect(() => {
-    const init = async () => {
-      await fetchCurrentUser();
-      await fetchUsers();
-    };
-    init();
-  }, [fetchCurrentUser, fetchUsers]);
+    fetchCurrentUser();
+  }, [fetchCurrentUser]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
+
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(localSearch);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [localSearch]);
 
   const handleDeactivate = async (user) => {
     setActionLoading(true);
@@ -500,6 +518,7 @@ export default function UsersPage() {
     }
   };
 
+
   // Frontend auth block
   if (!loading && currentUser && currentUser.role !== "admin") {
     return (
@@ -518,20 +537,44 @@ export default function UsersPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-primary">User Management</h2>
           <p className="text-sm text-secondary mt-0.5">
             Create, edit, and permanently delete user accounts
           </p>
         </div>
-        <button
-          onClick={() => setModal({ type: "create" })}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg gradient-accent text-white text-sm font-medium hover:opacity-90 transition shadow-md"
-        >
-          <UserPlus size={16} />
-          Add User
-        </button>
+        <div className="flex items-center gap-3">
+          <div className="relative w-full md:w-64">
+            <svg
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+              />
+            </svg>
+            <input
+              type="text"
+              placeholder="Search users..."
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 rounded-lg surface border border-default text-sm text-primary placeholder:text-secondary focus:outline-none focus:ring-2 focus:ring-accent-soft transition-shadow"
+            />
+          </div>
+          <button
+            onClick={() => setModal({ type: "create" })}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg gradient-accent text-white text-sm font-medium hover:opacity-90 transition shadow-md whitespace-nowrap"
+          >
+            <UserPlus size={16} />
+            Add User
+          </button>
+        </div>
       </div>
 
       {/* Table */}
@@ -546,10 +589,15 @@ export default function UsersPage() {
             <span>{error}</span>
           </div>
         ) : users.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-secondary">
-            <Users size={48} className="opacity-20 mb-4" />
-            <p>No users found. Create the first one!</p>
-          </div>
+          <>
+            <div className="flex flex-col items-center justify-center py-20 text-secondary h-[61px]">
+              <Users size={48} className="opacity-20 mb-4" />
+              <p>No users found.</p>
+            </div>
+            {Array.from({ length: itemsPerPage - 1 }).map((_, idx) => (
+              <div key={`empty-${idx}`} className="border-t border-default h-[61px]" />
+            ))}
+          </>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -571,7 +619,7 @@ export default function UsersPage() {
                 {users.map((user) => {
                   const isSelf = currentUser && user.id === currentUser.id;
                   return (
-                    <tr key={user.id} className="hover:surface-muted transition-colors">
+                    <tr key={user.id} className="hover:surface-muted transition-colors h-[61px]">
                       <td className="px-6 py-4 text-primary font-medium">
                         {user.first_name || user.last_name
                           ? `${user.first_name || ""} ${user.last_name || ""}`.trim()
@@ -627,9 +675,9 @@ export default function UsersPage() {
                                 </button>
                               )}
                               <button
-                                onClick={() => setConfirmModal({ open: true, type: "delete", user })}
-                                title="Delete Permanently"
-                                className="p-1.5 rounded-lg text-secondary hover:text-red-400 transition"
+                                  onClick={() => setConfirmModal({ open: true, type: "delete", user })}
+                                  title="Delete Permanently"
+                                  className="p-1.5 rounded-lg text-secondary hover:text-red-400 transition"
                               >
                                 <Trash2 size={15} />
                               </button>
@@ -640,11 +688,54 @@ export default function UsersPage() {
                     </tr>
                   );
                 })}
+                {itemsPerPage - users.length > 0 && Array.from({ length: itemsPerPage - users.length }).map((_, idx) => (
+                  <tr key={`empty-${idx}`} className="border-t border-default h-[61px]">
+                    <td colSpan={6} className="px-6 py-4">&nbsp;</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {/* Pagination Footer */}
+      {!loading && total > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-sm pt-2">
+          <div className="flex items-center gap-2 text-secondary">
+            <span>Show</span>
+            <select
+              value={itemsPerPage}
+              onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+              className="px-2 py-1 rounded-lg surface border border-default text-primary text-sm"
+            >
+              {[5, 10, 25, 50].map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <span>• {startIndex + 1}-{Math.min(startIndex + itemsPerPage, total)} of {total}</span>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
+              >
+                Prev
+              </button>
+              <span className="text-secondary px-2">Page {currentPage} of {totalPages}</span>
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
 
       {/* User Actions Confirmation Modal */}
       <Modal

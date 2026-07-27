@@ -150,11 +150,13 @@ export default function Dashboard() {
         }
 
         setStats(await statsRes.json());
-        setHistory(await historyRes.json());
+        const histData = await historyRes.json();
+        setHistory(histData.data || histData || []);
       } catch (err) {
         console.error("Dashboard load failed", err);
         setError(err.message);
       }
+
     };
 
     fetchData();

@@ -11,9 +11,51 @@ export async function GET(req) {
     return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
   }
 
-
   try {
-    const [rows] = await pool.query(`
+    const { searchParams } = new URL(req.url);
+    const hasPage = searchParams.has("page");
+    const page = parseInt(searchParams.get("page") || "1", 10);
+    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const search = searchParams.get("search") || "";
+
+    let whereClauses = ["a.status = 'ISSUED'"];
+    let queryParams = [];
+
+    if (search.trim()) {
+      whereClauses.push("(i.employee_name LIKE ? OR i.emp_code LIKE ? OR i.department LIKE ? OR i.asset_code LIKE ? OR i.serial_no LIKE ?)");
+      const searchWild = `%${search}%`;
+      queryParams.push(searchWild, searchWild, searchWild, searchWild, searchWild);
+    }
+
+    const whereSql = " WHERE " + whereClauses.join(" AND ");
+
+    if (!hasPage) {
+      const query = `
+        SELECT
+          i.id, i.employee_name, i.emp_code, i.department, i.division, i.designation,
+          i.location, i.phone, i.hod, i.email, i.asset_type, i.asset_code, i.make_model,
+          i.serial_no, i.ip_address, i.terms, i.remarks, i.created_at
+        FROM issues i
+        INNER JOIN assets a ON a.asset_code = i.asset_code
+        ${whereSql}
+        ORDER BY i.created_at DESC
+      `;
+      const [rows] = await pool.query(query, queryParams);
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }
+
+    // Get total count
+    const countQuery = `
+      SELECT COUNT(*) AS total
+      FROM issues i
+      INNER JOIN assets a ON a.asset_code = i.asset_code
+      ${whereSql}
+    `;
+    const [[{ total }]] = await pool.query(countQuery, queryParams);
+
+
+    // Get paginated rows
+    const query = `
       SELECT
         i.id,
         i.employee_name,
@@ -56,11 +98,15 @@ export async function GET(req) {
       FROM issues i
       INNER JOIN assets a
         ON a.asset_code = i.asset_code
-      WHERE a.status = 'ISSUED'
+      ${whereSql}
       ORDER BY i.created_at DESC
-    `);
+      LIMIT ? OFFSET ?
+    `;
 
-    return new Response(JSON.stringify(rows), { status: 200 });
+    const offset = (page - 1) * limit;
+    const [rows] = await pool.query(query, [...queryParams, limit, offset]);
+
+    return new Response(JSON.stringify({ data: rows, total }), { status: 200 });
   } catch (err) {
     console.error("GET /api/issues error:", err);
     return new Response(
@@ -69,6 +115,7 @@ export async function GET(req) {
     );
   }
 }
+
 
 /* ============================
    POST — Issue asset

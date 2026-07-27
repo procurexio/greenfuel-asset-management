@@ -8,45 +8,55 @@ import { useRouter } from "next/navigation";
 export default function AssetIssuesList() {
   const router = useRouter();
   const [issues, setIssues] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [userRole, setUserRole] = useState(null);
 
   useEffect(() => {
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((r) => {
+        if (r.status === 401) { window.location.href = "/"; return null; }
+        return r.json();
+      })
+      .then((data) => {
+        if (data) setUserRole(data.role);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(localSearch);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [localSearch]);
+
+  useEffect(() => {
     const fetchIssues = async () => {
+      setLoading(true);
       try {
-        const [res, meRes] = await Promise.all([
-          fetch("/api/issues", { credentials: "include" }),
-          fetch("/api/auth/me", { credentials: "include" })
-        ]);
-        if (res.status === 401 || meRes.status === 401) { window.location.href = "/"; return; }
+        const res = await fetch(`/api/issues?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, { credentials: "include" });
+        if (res.status === 401) { window.location.href = "/"; return; }
         if (!res.ok) throw new Error("Failed to fetch issues");
-        setIssues(await res.json());
-        const meData = await meRes.json();
-        setUserRole(meData.role);
+        const result = await res.json();
+        setIssues(result.data || []);
+        setTotal(result.total || 0);
       } catch (err) { console.error("Failed to fetch issues", err); }
       finally { setLoading(false); }
     };
     fetchIssues();
-  }, []);
+  }, [currentPage, itemsPerPage, search]);
 
-
-  const filtered = useMemo(() => {
-    if (!search.trim()) return issues;
-    const q = search.toLowerCase();
-    return issues.filter((i) =>
-      [i.employee_name, i.emp_code, i.department, i.asset_code, i.serial_no]
-        .join(" ").toLowerCase().includes(q)
-    );
-  }, [issues, search]);
-
-  const totalPages = Math.ceil(filtered.length / itemsPerPage);
+  const totalPages = Math.ceil(total / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
-  const currentItems = filtered.slice(startIndex, startIndex + itemsPerPage);
+  const currentItems = issues; // already paginated
 
-  useEffect(() => { setCurrentPage(1); }, [search]);
 
   if (loading) return (
     <div className="flex items-center justify-center py-20">
@@ -65,7 +75,7 @@ export default function AssetIssuesList() {
         <div className="relative w-full md:w-64">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
           <input
-            type="text" value={search} onChange={(e) => setSearch(e.target.value)}
+            type="text" value={localSearch} onChange={(e) => setLocalSearch(e.target.value)}
             placeholder="Search employee, asset..."
             className="w-full pl-9 pr-3 py-2 rounded-lg surface border border-default text-sm text-primary placeholder:text-secondary focus:outline-none focus:ring-2 focus:ring-accent-soft transition-shadow"
           />
@@ -75,7 +85,7 @@ export default function AssetIssuesList() {
       {/* Results count */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-sm text-secondary">
         <div>
-          Showing {filtered.length === 0 ? 0 : startIndex + 1} to {Math.min(startIndex + itemsPerPage, filtered.length)} of {filtered.length} results
+          Showing {total === 0 ? 0 : startIndex + 1} to {Math.min(startIndex + itemsPerPage, total)} of {total} results
         </div>
         <div className="flex items-center gap-2">
           <span>Per page:</span>
@@ -89,8 +99,8 @@ export default function AssetIssuesList() {
 
       {/* Table */}
       <div className="overflow-x-auto surface border border-default rounded-xl">
-        {filtered.length === 0 ? (
-          <div className="p-10 text-center text-secondary">No issued assets found</div>
+        {total === 0 ? (
+          <div className="p-10 text-center text-secondary h-[49px]">No issued assets found</div>
         ) : (
           <table className="min-w-full text-sm">
             <thead className="surface-muted">
@@ -102,7 +112,7 @@ export default function AssetIssuesList() {
             </thead>
             <tbody>
               {currentItems.map((issue) => (
-                <tr key={issue.id} className="border-t border-default hover:surface-muted transition-colors">
+                <tr key={issue.id} className="border-t border-default hover:surface-muted transition-colors h-[49px]">
                   <td className="px-4 py-3 font-medium text-primary">{issue.employee_name}</td>
                   <td className="px-4 py-3 text-primary">{issue.emp_code}</td>
                   <td className="px-4 py-3 text-primary">{issue.department}</td>
@@ -132,9 +142,13 @@ export default function AssetIssuesList() {
                           <Edit size={12} /> Edit
                         </button>
                       )}
-
                     </div>
                   </td>
+                </tr>
+              ))}
+              {itemsPerPage - currentItems.length > 0 && Array.from({ length: itemsPerPage - currentItems.length }).map((_, idx) => (
+                <tr key={`empty-${idx}`} className="border-t border-default h-[49px]">
+                  <td colSpan={8} className="px-4 py-3">&nbsp;</td>
                 </tr>
               ))}
             </tbody>
@@ -143,7 +157,7 @@ export default function AssetIssuesList() {
       </div>
 
       {/* Pagination */}
-      {filtered.length > 0 && totalPages > 1 && (
+      {total > 0 && totalPages > 1 && (
         <div className="flex items-center justify-between">
           <span className="text-sm text-secondary">Page {currentPage} of {totalPages}</span>
           <div className="flex items-center gap-1">
@@ -158,6 +172,7 @@ export default function AssetIssuesList() {
           </div>
         </div>
       )}
+
     </div>
   );
 }

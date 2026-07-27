@@ -2,7 +2,8 @@
 
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
+
 import { motion } from "framer-motion";
 import {
   Plus,
@@ -18,75 +19,90 @@ import {
 import { useRouter } from "next/navigation";
 
 export default function SoftwarePage() {
-
   const router = useRouter();
 
   const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(6); // Default 6 for grid layout (e.g. 2x3 or similar)
   const [userRole, setUserRole] = useState(null);
+  const [stats, setStats] = useState({
+    total: 0,
+    totalLicenses: 0,
+    usedLicenses: 0,
+    highUsage: 0,
+  });
 
+  // Fetch current user details once on mount
   useEffect(() => {
-
-    Promise.all([
-      fetch("/api/software", { credentials: "include" }),
-      fetch("/api/auth/me", { credentials: "include" })
-    ])
-      .then(async ([res, meRes]) => {
-
-        if (res.status === 401 || meRes.status === 401) { window.location.href = "/"; return; }
-
-        setRows(await res.json());
-        const meData = await meRes.json();
-        setUserRole(meData.role);
-
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((r) => {
+        if (r.status === 401) { window.location.href = "/"; return null; }
+        return r.json();
       })
-      .finally(() => setLoading(false));
-
+      .then((data) => {
+        if (data) setUserRole(data.role);
+      })
+      .catch(() => {});
   }, []);
 
-  /* Stats */
-  const stats = useMemo(() => {
+  // Fetch stats from backend
+  const fetchStats = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard/stats", { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setStats({
+          total: data.totalSoftware || 0,
+          totalLicenses: data.totalLicenses || 0,
+          usedLicenses: data.usedLicenses || 0,
+          highUsage: data.highUsage || 0,
+        });
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
 
-    const total = rows.length;
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
 
-    const totalLicenses = rows.reduce(
-      (sum, s) => sum + (s.seats_total || 0),
-      0
-    );
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(localSearch);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [localSearch]);
 
-    const usedLicenses = rows.reduce(
-      (sum, s) => sum + (s.seats_used || 0),
-      0
-    );
-
-    const highUsage = rows.filter(
-      s => s.seats_total && s.seats_used / s.seats_total > 0.8
-    ).length;
-
-    return {
-      total,
-      totalLicenses,
-      usedLicenses,
-      highUsage,
+  // Fetch paginated software
+  useEffect(() => {
+    const fetchSoftware = async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/software?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, { credentials: "include" });
+        if (res.status === 401) { window.location.href = "/"; return; }
+        if (!res.ok) throw new Error("Failed to load software");
+        const result = await res.json();
+        setRows(result.data || []);
+        setTotal(result.total || 0);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
     };
+    fetchSoftware();
+  }, [currentPage, itemsPerPage, search]);
 
-  }, [rows]);
+  const totalPages = Math.ceil(total / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
 
-  /* Filter */
-  const filtered = useMemo(() => {
-
-    if (!search) return rows;
-
-    const q = search.toLowerCase();
-
-    return rows.filter(
-      s =>
-        s.name?.toLowerCase().includes(q) ||
-        s.vendor?.toLowerCase().includes(q)
-    );
-
-  }, [rows, search]);
 
   if (loading)
     return (
@@ -173,8 +189,8 @@ export default function SoftwarePage() {
         />
 
         <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={localSearch}
+          onChange={(e) => setLocalSearch(e.target.value)}
           placeholder="Search software..."
           className="
             w-full pl-9 pr-3 py-2 rounded-xl
@@ -187,7 +203,7 @@ export default function SoftwarePage() {
       </div>
 
       {/* Grid */}
-      {filtered.length === 0 ? (
+      {rows.length === 0 ? (
 
         <EmptyState/>
 
@@ -195,9 +211,10 @@ export default function SoftwarePage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
 
-          {filtered.map((s) => {
+          {rows.map((s) => {
 
             const usage = s.seats_total ? Math.round((s.seats_used / s.seats_total) * 100) : 0;
+
 
             const isHigh = usage >= 80;
 
@@ -373,11 +390,52 @@ export default function SoftwarePage() {
               </motion.div>
             );
           })}
+          {itemsPerPage - rows.length > 0 && Array.from({ length: itemsPerPage - rows.length }).map((_, idx) => (
+            <div key={`empty-${idx}`} className="border border-transparent h-[270px]" />
+          ))}
+        </div>
+      )}
+
+      {/* Pagination Footer */}
+      {total > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-sm pt-4 border-t border-default">
+          <div className="flex items-center gap-2 text-secondary">
+            <span>Show</span>
+            <select
+              value={itemsPerPage}
+              onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+              className="px-2 py-1 rounded-lg surface border border-default text-primary text-sm"
+            >
+              {[3, 6, 12, 24].map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <span>• {startIndex + 1}-{Math.min(startIndex + itemsPerPage, total)} of {total}</span>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
+              >
+                Prev
+              </button>
+              <span className="text-secondary px-2">Page {currentPage} of {totalPages}</span>
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       )}
     </motion.div>
   );
 }
+
 
 /* Components */
 
