@@ -12,19 +12,26 @@ export default function AssetIssuesList() {
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [userRole, setUserRole] = useState(null);
 
   useEffect(() => {
     const fetchIssues = async () => {
       try {
-        const res = await fetch("/api/issues", { credentials: "include" });
-        if (res.status === 401) { window.location.href = "/"; return; }
+        const [res, meRes] = await Promise.all([
+          fetch("/api/issues", { credentials: "include" }),
+          fetch("/api/auth/me", { credentials: "include" })
+        ]);
+        if (res.status === 401 || meRes.status === 401) { window.location.href = "/"; return; }
         if (!res.ok) throw new Error("Failed to fetch issues");
         setIssues(await res.json());
+        const meData = await meRes.json();
+        setUserRole(meData.role);
       } catch (err) { console.error("Failed to fetch issues", err); }
       finally { setLoading(false); }
     };
     fetchIssues();
   }, []);
+
 
   const filtered = useMemo(() => {
     if (!search.trim()) return issues;
@@ -117,12 +124,15 @@ export default function AssetIssuesList() {
                       >
                         <Eye size={12} /> View
                       </button>
-                      <button
-                        onClick={() => router.push(`/dashboard/issues/${issue.id}?mode=edit`)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium gradient-accent text-white flex items-center gap-1"
-                      >
-                        <Edit size={12} /> Edit
-                      </button>
+                      {(userRole === "admin" || userRole === "manager") && (
+                        <button
+                          onClick={() => router.push(`/dashboard/issues/${issue.id}?mode=edit`)}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium gradient-accent text-white flex items-center gap-1"
+                        >
+                          <Edit size={12} /> Edit
+                        </button>
+                      )}
+
                     </div>
                   </td>
                 </tr>

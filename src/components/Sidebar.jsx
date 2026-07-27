@@ -124,13 +124,14 @@ export default function Sidebar() {
           icon: Laptop,
           href: "/dashboard/software"
         },
-        ...(isAdminOrManager ? [
+        ...(isAdmin ? [
           {
             name: "Register Software",
             icon: PlusSquare,
             href: "/dashboard/software/new"
           }
         ] : [])
+
       ]
     },
 

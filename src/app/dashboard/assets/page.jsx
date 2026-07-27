@@ -78,6 +78,7 @@ export default function AssetsPage() {
   const router = useRouter();
   const [rows, setRows] = useState([]);
   const [state, setState] = useState({ loading: true, error: "" });
+  const [userRole, setUserRole] = useState(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [searchTerm, setSearchTerm] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -94,10 +95,15 @@ export default function AssetsPage() {
   useEffect(() => {
     const run = async () => {
       try {
-        const res = await fetch("/api/assets", { credentials: "include" });
-        if (res.status === 401) { window.location.href = "/"; return; }
+        const [res, meRes] = await Promise.all([
+          fetch("/api/assets", { credentials: "include" }),
+          fetch("/api/auth/me", { credentials: "include" })
+        ]);
+        if (res.status === 401 || meRes.status === 401) { window.location.href = "/"; return; }
         const data = await res.json();
+        const meData = await meRes.json();
         setRows(Array.isArray(data) ? data : []);
+        setUserRole(meData.role);
         setState({ loading: false, error: "" });
       } catch {
         setState({ loading: false, error: "Failed to load assets" });
@@ -205,19 +211,20 @@ export default function AssetsPage() {
   };
 
   const getActions = (row) => {
+    const isAdminOrManager = userRole === "admin" || userRole === "manager";
     const actions = [
       { onClick: () => router.push(`/dashboard/assets/${row.id}?mode=view`), icon: Eye, label: "View", variant: "default" },
     ];
-    if (row.status !== "GARBAGE") {
+    if (row.status !== "GARBAGE" && isAdminOrManager) {
       actions.push({ onClick: () => router.push(`/dashboard/assets/${row.id}?mode=edit`), icon: Edit, label: "Edit", variant: "primary" });
     }
-    if (row.status === "IN_STOCK") {
+    if (row.status === "IN_STOCK" && isAdminOrManager) {
       actions.push(
         { onClick: () => router.push(`/dashboard/issues/new?asset=${row.asset_code}`), icon: UserPlus, label: "Issue", variant: "info" },
         { onClick: () => setGarbageModal({ open: true, row }), icon: Trash2, label: "Garbage", variant: "danger" },
       );
     }
-    if (row.status === "ISSUED") {
+    if (row.status === "ISSUED" && isAdminOrManager) {
       actions.push(
         { onClick: () => router.push(`/dashboard/transfer/new?asset=${row.asset_code}`), icon: ArrowRightLeft, label: "Transfer", variant: "warning" },
         { onClick: () => setReturnModal({ open: true, row }), icon: RotateCcw, label: "Return", variant: "secondary" },
@@ -225,6 +232,7 @@ export default function AssetsPage() {
     }
     return actions;
   };
+
 
   const filters = [
     { key: "ALL", label: "All" },

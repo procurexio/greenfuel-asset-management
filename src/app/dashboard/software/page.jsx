@@ -24,18 +24,23 @@ export default function SoftwarePage() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [userRole, setUserRole] = useState(null);
 
   useEffect(() => {
 
-    fetch("/api/software", { credentials: "include" })
-      .then((res) => {
+    Promise.all([
+      fetch("/api/software", { credentials: "include" }),
+      fetch("/api/auth/me", { credentials: "include" })
+    ])
+      .then(async ([res, meRes]) => {
 
-        if (res.status === 401) window.location.href = "/";
+        if (res.status === 401 || meRes.status === 401) { window.location.href = "/"; return; }
 
-        return res.json();
+        setRows(await res.json());
+        const meData = await meRes.json();
+        setUserRole(meData.role);
 
       })
-      .then(setRows)
       .finally(() => setLoading(false));
 
   }, []);
@@ -112,19 +117,22 @@ export default function SoftwarePage() {
 
         </div>
 
-        <button
-          onClick={() => router.push("/dashboard/software/new")}
-          className="
-            gradient-accent text-white px-5 py-2.5 rounded-xl
-            flex items-center gap-2 font-medium shadow-md
-            hover:opacity-90 transition
-          "
-        >
-          <Plus size={18}/>
-          Register Software
-        </button>
+        {userRole === "admin" && (
+          <button
+            onClick={() => router.push("/dashboard/software/new")}
+            className="
+              gradient-accent text-white px-5 py-2.5 rounded-xl
+              flex items-center gap-2 font-medium shadow-md
+              hover:opacity-90 transition
+            "
+          >
+            <Plus size={18}/>
+            Register Software
+          </button>
+        )}
 
       </div>
+
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -300,34 +308,39 @@ export default function SoftwarePage() {
                         router.push(`/dashboard/software/${s.id}`)
                       }
                     />
-                    <ActionButton
-                      icon={Edit}
-                      onClick={() =>
-                        router.push(`/dashboard/software/${s.id}?mode=edit`)
-                      }
-                    />
-                    <ActionButton
-                      icon={Trash2}
-                      danger
-                      onClick={async () => {
-                        if (!confirm("Delete this software?"))
-                          return;
-
-                        const res = await fetch(
-                          `/api/software/${s.id}`,
-                          {
-                            method: "DELETE",
-                            credentials: "include",
+                    {userRole === "admin" && (
+                      <>
+                        <ActionButton
+                          icon={Edit}
+                          onClick={() =>
+                            router.push(`/dashboard/software/${s.id}?mode=edit`)
                           }
-                        );
-                        if (res.ok)
-                          setRows(prev =>
-                            prev.filter(r => r.id !== s.id)
-                          );
-                        else
-                          alert("Delete failed");
-                      }}
-                    />
+                        />
+                        <ActionButton
+                          icon={Trash2}
+                          danger
+                          onClick={async () => {
+                            if (!confirm("Delete this software?"))
+                              return;
+
+                            const res = await fetch(
+                              `/api/software/${s.id}`,
+                              {
+                                method: "DELETE",
+                                credentials: "include",
+                              }
+                            );
+                            if (res.ok)
+                              setRows(prev =>
+                                prev.filter(r => r.id !== s.id)
+                              );
+                            else
+                              alert("Delete failed");
+                          }}
+                        />
+                      </>
+                    )}
+
                   </div>
 
                   {/* Installed assets */}

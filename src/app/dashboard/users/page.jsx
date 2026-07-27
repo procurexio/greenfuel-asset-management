@@ -14,7 +14,9 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  UserMinus,
 } from "lucide-react";
+import Modal from "@/components/Modal";
 
 /* ===========================
    Helpers
@@ -140,6 +142,7 @@ function UserModal({ mode, user, onClose, onSaved }) {
                   {showPass ? tempPass : "•".repeat(tempPass.length)}
                 </span>
                 <button
+                  type="button"
                   onClick={() => setShowPass((v) => !v)}
                   className="text-secondary hover:accent transition"
                 >
@@ -406,10 +409,27 @@ function ResetPasswordModal({ user, onClose }) {
    Main Page
 =========================== */
 export default function UsersPage() {
-  const [users,   setUsers]   = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState("");
-  const [modal,   setModal]   = useState(null); // { type: 'create'|'edit'|'reset', user? }
+  const [users,       setUsers]       = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loading,     setLoading]     = useState(true);
+  const [error,       setError]       = useState("");
+  const [modal,       setModal]       = useState(null); // { type: 'create'|'edit'|'reset', user? }
+  
+  // Custom confirm modals
+  const [confirmModal, setConfirmModal] = useState({ open: false, type: "", user: null });
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const fetchCurrentUser = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/me", { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setCurrentUser(data);
+      }
+    } catch (err) {
+      console.error("Failed to load user profile", err);
+    }
+  }, []);
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -428,61 +448,97 @@ export default function UsersPage() {
     }
   }, []);
 
-  useEffect(() => { fetchUsers(); }, [fetchUsers]);
+  useEffect(() => {
+    const init = async () => {
+      await fetchCurrentUser();
+      await fetchUsers();
+    };
+    init();
+  }, [fetchCurrentUser, fetchUsers]);
 
   const handleDeactivate = async (user) => {
-    if (!confirm(`Deactivate ${user.email}?`)) return;
+    setActionLoading(true);
     try {
       const res = await fetch("/api/users/delete", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ userId: user.id }),
+        body: JSON.stringify({ userId: user.id, permanent: false }),
       });
       if (!res.ok) {
         const d = await res.json();
         throw new Error(d.message);
       }
+      setConfirmModal({ open: false, type: "", user: null });
       fetchUsers();
     } catch (err) {
       alert(err.message);
+    } finally {
+      setActionLoading(false);
     }
   };
 
+  const handleDeletePermanent = async (user) => {
+    setActionLoading(true);
+    try {
+      const res = await fetch("/api/users/delete", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ userId: user.id, permanent: true }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        throw new Error(d.message);
+      }
+      setConfirmModal({ open: false, type: "", user: null });
+      fetchUsers();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Frontend auth block
+  if (!loading && currentUser && currentUser.role !== "admin") {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
+        <div className="p-4 rounded-full bg-red-500/15 border border-red-500/30 mb-4">
+          <AlertCircle size={48} className="text-danger" />
+        </div>
+        <h3 className="text-xl font-bold text-primary">Access Denied</h3>
+        <p className="text-secondary mt-2 max-w-sm text-sm">
+          You do not have the required administrator permissions to view or manage user accounts.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      className="space-y-8"
-    >
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-4xl font-bold gradient-accent bg-clip-text text-transparent">
-            User Management
-          </h2>
-          <p className="text-secondary mt-1">
-            Create, edit and manage user accounts and their roles
+          <h2 className="text-2xl font-bold text-primary">User Management</h2>
+          <p className="text-sm text-secondary mt-0.5">
+            Create, edit, and permanently delete user accounts
           </p>
         </div>
         <button
           onClick={() => setModal({ type: "create" })}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-accent text-white font-semibold hover:opacity-90 transition shadow-lg"
+          className="flex items-center gap-2 px-4 py-2 rounded-lg gradient-accent text-white text-sm font-medium hover:opacity-90 transition shadow-md"
         >
-          <UserPlus size={18} />
+          <UserPlus size={16} />
           Add User
         </button>
       </div>
 
       {/* Table */}
-      <div className="surface rounded-2xl border border-default overflow-hidden shadow">
+      <div className="surface border border-default rounded-xl overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center py-20">
-            <div className="text-center">
-              <div className="w-10 h-10 border-4 border-[color:var(--accent)]/30 border-t-[color:var(--accent)] rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-secondary">Loading users…</p>
-            </div>
+            <div className="w-10 h-10 border-3 border-[color:var(--accent)]/30 border-t-[color:var(--accent)] rounded-full animate-spin" />
           </div>
         ) : error ? (
           <div className="flex items-center gap-3 p-6 text-red-400">
@@ -503,7 +559,7 @@ export default function UsersPage() {
                     (h) => (
                       <th
                         key={h}
-                        className="px-6 py-4 text-left text-xs font-semibold text-secondary uppercase tracking-wider"
+                        className="px-6 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider"
                       >
                         {h}
                       </th>
@@ -512,64 +568,125 @@ export default function UsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[color:var(--border)]">
-                {users.map((user) => (
-                  <tr key={user.id} className="hover:surface-muted transition-colors">
-                    <td className="px-6 py-4 text-primary font-medium">
-                      {user.first_name || user.last_name
-                        ? `${user.first_name || ""} ${user.last_name || ""}`.trim()
-                        : "—"}
-                      {user.must_change_password ? (
-                        <span className="ml-2 text-xs text-yellow-400">(temp password)</span>
-                      ) : null}
-                    </td>
-                    <td className="px-6 py-4 text-secondary">{user.email}</td>
-                    <td className="px-6 py-4">
-                      <Badge
-                        label={user.role.charAt(0).toUpperCase() + user.role.slice(1)}
-                        className={ROLE_BADGE[user.role] || ""}
-                      />
-                    </td>
-                    <td className="px-6 py-4 text-secondary">{user.department || "—"}</td>
-                    <td className="px-6 py-4">
-                      <Badge
-                        label={user.status.charAt(0).toUpperCase() + user.status.slice(1)}
-                        className={STATUS_BADGE[user.status] || ""}
-                      />
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setModal({ type: "edit", user })}
-                          title="Edit"
-                          className="p-1.5 rounded-lg text-secondary hover:accent transition"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => setModal({ type: "reset", user })}
-                          title="Reset password"
-                          className="p-1.5 rounded-lg text-secondary hover:text-blue-400 transition"
-                        >
-                          <RefreshCw size={16} />
-                        </button>
-                        {user.status === "active" && (
-                          <button
-                            onClick={() => handleDeactivate(user)}
-                            title="Deactivate"
-                            className="p-1.5 rounded-lg text-secondary hover:text-red-400 transition"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                {users.map((user) => {
+                  const isSelf = currentUser && user.id === currentUser.id;
+                  return (
+                    <tr key={user.id} className="hover:surface-muted transition-colors">
+                      <td className="px-6 py-4 text-primary font-medium">
+                        {user.first_name || user.last_name
+                          ? `${user.first_name || ""} ${user.last_name || ""}`.trim()
+                          : "—"}
+                        {user.must_change_password ? (
+                          <span className="ml-2 text-xs text-yellow-400 font-normal">(temp password)</span>
+                        ) : null}
+                        {isSelf && (
+                          <span className="ml-2 text-xs px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-normal">You</span>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-6 py-4 text-secondary">{user.email}</td>
+                      <td className="px-6 py-4">
+                        <Badge
+                          label={user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+                          className={ROLE_BADGE[user.role] || ""}
+                        />
+                      </td>
+                      <td className="px-6 py-4 text-secondary">{user.department || "—"}</td>
+                      <td className="px-6 py-4">
+                        <Badge
+                          label={user.status.charAt(0).toUpperCase() + user.status.slice(1)}
+                          className={STATUS_BADGE[user.status] || ""}
+                        />
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setModal({ type: "edit", user })}
+                            title="Edit User"
+                            className="p-1.5 rounded-lg text-secondary hover:accent transition"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            onClick={() => setModal({ type: "reset", user })}
+                            title="Reset password"
+                            className="p-1.5 rounded-lg text-secondary hover:text-blue-400 transition"
+                          >
+                            <RefreshCw size={15} />
+                          </button>
+                          
+                          {/* Disable deactivation and deletion for self to prevent lock-outs */}
+                          {!isSelf && (
+                            <>
+                              {user.status === "active" && (
+                                <button
+                                  onClick={() => setConfirmModal({ open: true, type: "deactivate", user })}
+                                  title="Deactivate Account"
+                                  className="p-1.5 rounded-lg text-secondary hover:text-orange-400 transition"
+                                >
+                                  <UserMinus size={15} />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => setConfirmModal({ open: true, type: "delete", user })}
+                                title="Delete Permanently"
+                                className="p-1.5 rounded-lg text-secondary hover:text-red-400 transition"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {/* User Actions Confirmation Modal */}
+      <Modal
+        open={confirmModal.open}
+        onClose={() => setConfirmModal({ open: false, type: "", user: null })}
+        title={confirmModal.type === "deactivate" ? "Deactivate User Account" : "Permanently Delete User Account"}
+      >
+        <div className="space-y-4">
+          <div className={`flex items-start gap-3 p-3 rounded-lg ${confirmModal.type === 'deactivate' ? 'bg-orange-500/10 border border-orange-500/20' : 'bg-red-500/10 border border-red-500/20'}`}>
+            <AlertCircle size={18} className={confirmModal.type === 'deactivate' ? 'text-orange-400 shrink-0 mt-0.5' : 'text-danger shrink-0 mt-0.5'} />
+            <p className={`text-sm ${confirmModal.type === 'deactivate' ? 'text-orange-400' : 'text-danger'}`}>
+              {confirmModal.type === "deactivate" 
+                ? `Are you sure you want to deactivate ${confirmModal.user?.email}? They will no longer be able to log in.`
+                : `Are you sure you want to permanently delete ${confirmModal.user?.email}? All their record metadata will be permanently removed. This action CANNOT be undone.`
+              }
+            </p>
+          </div>
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => setConfirmModal({ open: false, type: "", user: null })}
+              className="flex-1 py-2.5 rounded-lg border border-default text-secondary hover:surface-muted transition-colors text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => {
+                if (confirmModal.type === "deactivate") {
+                  handleDeactivate(confirmModal.user);
+                } else {
+                  handleDeletePermanent(confirmModal.user);
+                }
+              }}
+              disabled={actionLoading}
+              className={`flex-1 py-2.5 rounded-lg text-white font-medium hover:opacity-90 transition-opacity text-sm disabled:opacity-50 flex items-center justify-center gap-2 ${
+                confirmModal.type === "deactivate" ? "bg-orange-500" : "bg-red-500"
+              }`}
+            >
+              {actionLoading ? "Processing..." : confirmModal.type === "deactivate" ? "Deactivate Account" : "Delete Permanently"}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Modals */}
       <AnimatePresence>
@@ -595,6 +712,6 @@ export default function UsersPage() {
           />
         )}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

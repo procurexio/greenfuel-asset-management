@@ -19,6 +19,7 @@ export default function AssetDetailPage() {
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState([]);
+  const [userRole, setUserRole] = useState(null);
 
   const [softwareList, setSoftwareList] = useState([]);
   const [assignedSoftware, setAssignedSoftware] = useState([]);
@@ -27,14 +28,15 @@ export default function AssetDetailPage() {
   useEffect(() => {
     const fetchAll = async () => {
       try {
-        const [assetRes, historyRes, softwareRes, assignedRes] = await Promise.all([
+        const [assetRes, historyRes, softwareRes, assignedRes, meRes] = await Promise.all([
           fetch(`/api/assets/${id}`, { credentials: "include" }),
           fetch(`/api/assets/${id}/history`, { credentials: "include" }),
           fetch(`/api/software?available=true&asset_id=${id}`, { credentials: "include" }),
           fetch(`/api/software/asset/${id}`, { credentials: "include" }),
+          fetch("/api/auth/me", { credentials: "include" }),
         ]);
 
-        if (assetRes.status === 401 || historyRes.status === 401) {
+        if (assetRes.status === 401 || historyRes.status === 401 || meRes.status === 401) {
           window.location.href = "/"; return;
         }
 
@@ -43,11 +45,20 @@ export default function AssetDetailPage() {
         setHistory(historyData.timeline || []);
         setSoftwareList(await softwareRes.json() || []);
         setAssignedSoftware(await assignedRes.json() || []);
+        const meData = await meRes.json();
+        setUserRole(meData.role);
+
+        // Redirect if trying to edit without permission
+        const isAdminOrManager = meData.role === "admin" || meData.role === "manager";
+        if (isEdit && !isAdminOrManager) {
+          router.replace(`/dashboard/assets/${id}?mode=view`);
+        }
       } catch (err) { console.error(err); }
       finally { setLoading(false); }
     };
     fetchAll();
-  }, [id]);
+  }, [id, isEdit, router]);
+
 
   const onChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -123,11 +134,12 @@ export default function AssetDetailPage() {
           <button onClick={() => router.push("/dashboard/assets")} className="px-3 py-2 rounded-lg surface border border-default flex items-center gap-2 text-sm text-secondary hover:surface-muted transition-colors">
             <ArrowLeft size={15} /> Back
           </button>
-          {!isEdit && (
+          {!isEdit && (userRole === "admin" || userRole === "manager") && (
             <button onClick={() => router.push(`/dashboard/assets/${id}?mode=edit`)} className="px-3 py-2 rounded-lg gradient-accent text-white text-sm font-medium flex items-center gap-2 hover:opacity-90 transition-opacity">
               <Edit size={15} /> Edit
             </button>
           )}
+
         </div>
       </div>
 
@@ -176,22 +188,24 @@ export default function AssetDetailPage() {
       {/* Software */}
       <div className="surface border border-default rounded-xl p-5">
         <h3 className="text-sm font-semibold text-primary mb-4">Installed Software</h3>
-        <div className="flex gap-2 mb-4">
-          <select
-            value={selectedSoftware} onChange={(e) => setSelectedSoftware(e.target.value)}
-            className="surface border border-default px-3 py-2 rounded-lg flex-1 text-sm text-primary"
-          >
-            <option value="">Select Software</option>
-            {softwareList.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.name} {s.version || ""} • {s.vendor || ""} • KEY: ****{s.license_key ? s.license_key.slice(-4) : "----"}
-              </option>
-            ))}
-          </select>
-          <button onClick={assignSoftware} className="gradient-accent text-white px-3 py-2 rounded-lg flex items-center gap-1.5 text-sm font-medium hover:opacity-90 transition-opacity">
-            <Plus size={15}/> Assign
-          </button>
-        </div>
+        {userRole === "admin" && (
+          <div className="flex gap-2 mb-4">
+            <select
+              value={selectedSoftware} onChange={(e) => setSelectedSoftware(e.target.value)}
+              className="surface border border-default px-3 py-2 rounded-lg flex-1 text-sm text-primary"
+            >
+              <option value="">Select Software</option>
+              {softwareList.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.version || ""} • {s.vendor || ""} • KEY: ****{s.license_key ? s.license_key.slice(-4) : "----"}
+                </option>
+              ))}
+            </select>
+            <button onClick={assignSoftware} className="gradient-accent text-white px-3 py-2 rounded-lg flex items-center gap-1.5 text-sm font-medium hover:opacity-90 transition-opacity">
+              <Plus size={15}/> Assign
+            </button>
+          </div>
+        )}
         {assignedSoftware.length === 0 ? (
           <p className="text-secondary text-sm">No software assigned</p>
         ) : (
@@ -202,14 +216,17 @@ export default function AssetDetailPage() {
                   <div className="text-sm font-medium text-primary">{s.name} {s.version}</div>
                   <div className="text-xs text-secondary">{s.vendor} • {s.license_type}</div>
                 </div>
-                <button onClick={() => removeSoftware(s.assignment_id)} className="text-danger hover:text-red-400 transition-colors p-1">
-                  <X size={15}/>
-                </button>
+                {userRole === "admin" && (
+                  <button onClick={() => removeSoftware(s.assignment_id)} className="text-danger hover:text-red-400 transition-colors p-1">
+                    <X size={15}/>
+                  </button>
+                )}
               </div>
             ))}
           </div>
         )}
       </div>
+
 
       {/* Save button */}
       {isEdit && (

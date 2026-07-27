@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
@@ -16,8 +17,25 @@ export default function NewSoftwarePage() {
   const router = useRouter();
 
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.role !== "admin") {
+          router.replace("/dashboard/software");
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        window.location.href = "/";
+      });
+  }, [router]);
+
 
   const [form, setForm] = useState({
 
@@ -101,14 +119,20 @@ export default function NewSoftwarePage() {
       setMsg(err.message || "Failed to register");
 
     } finally {
-
       setSaving(false);
-
     }
 
   };
 
+  if (loading) return (
+    <div className="flex items-center justify-center py-20">
+      <div className="w-10 h-10 border-3 border-[color:var(--accent)]/30 border-t-[color:var(--accent)] rounded-full animate-spin" />
+    </div>
+  );
+
   return (
+
+
 
     <motion.div
       initial={{ opacity: 0, y: 8 }}
