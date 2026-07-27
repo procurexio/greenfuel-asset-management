@@ -18,14 +18,16 @@ export async function GET(req) {
     );
 
     const [[{ issuedAssets }]] = await pool.query(
-      `SELECT COUNT(DISTINCT asset_code) AS issuedAssets FROM issues`
+      `SELECT COUNT(*) AS issuedAssets FROM assets WHERE status = 'ISSUED'`
     );
 
     const [[{ garbageAssets }]] = await pool.query(
-      `SELECT COUNT(*) AS garbageAssets FROM garbage`
+      `SELECT COUNT(*) AS garbageAssets FROM assets WHERE status = 'GARBAGE'`
     );
 
-    const inStockAssets = totalAssets - issuedAssets - garbageAssets;
+    const [[{ inStockAssets }]] = await pool.query(
+      `SELECT COUNT(*) AS inStockAssets FROM assets WHERE status = 'IN_STOCK'`
+    );
 
     return new Response(
       JSON.stringify({

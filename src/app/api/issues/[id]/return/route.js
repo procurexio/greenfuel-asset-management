@@ -43,6 +43,11 @@ export async function POST(req, { params }) {
       [issue.asset_code]
     );
 
+    await conn.query(
+      `DELETE FROM issues WHERE id = ?`,
+      [params.id]
+    );
+
     await logHistory({
       eventType: "ASSET_RETURNED",
       assetCode: issue.asset_code,
