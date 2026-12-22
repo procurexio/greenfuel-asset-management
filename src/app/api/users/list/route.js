@@ -1,3 +1,4 @@
+import { validPage, invalid } from "@/lib/security.mjs";
 // src/app/api/users/list/route.js
 
 import pool from "@/lib/db";
@@ -16,6 +17,7 @@ export async function GET(req) {
     }
 
     const { searchParams } = new URL(req.url);
+    if (!validPage(searchParams)) return invalid();
     const hasPage = searchParams.has("page");
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "10", 10);
@@ -71,7 +73,7 @@ export async function GET(req) {
 
     return NextResponse.json({ data: users, total }, { status: 200 });
   } catch (err) {
-    console.error("GET /api/users/list error:", err);
+    console.error("GET /api/users/list error:", err?.code || "ERROR");
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }

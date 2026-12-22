@@ -1,3 +1,4 @@
+import { throttle } from "@/lib/security.mjs";
 // src/app/api/issues/[id]/form/route.js
 export const runtime = "nodejs";
 import pool from "@/lib/db";
@@ -11,6 +12,9 @@ export async function GET(req, ctx) {
   const auth = await checkPermission(req, "view_issues");
   if (!auth.ok) return new Response("Unauthorized", { status: auth.error === "Unauthorized" ? 401 : 403 });
 
+
+  const blocked = throttle(req, "pdf", auth.user.id, 20);
+  if (blocked) return blocked;
 
   /* ================= PARAM ================= */
   const { id: issueId } = await ctx.params;

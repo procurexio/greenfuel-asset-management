@@ -6,7 +6,7 @@ export async function logHistory({
   assetId = null,
   description,
   performedBy = "System",
-}) {
+}, connection = pool) {
   const query = `
     INSERT INTO asset_history
     (event_type, asset_code, asset_id, description, performed_by)
@@ -21,5 +21,5 @@ export async function logHistory({
     performedBy,
   ];
 
-  await pool.query(query, values);
+  await connection.query(query, values);
 }

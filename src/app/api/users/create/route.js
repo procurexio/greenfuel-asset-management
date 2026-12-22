@@ -1,8 +1,9 @@
+import { readBody, invalid, throttle } from "@/lib/security.mjs";
 // src/app/api/users/create/route.js
 
 import pool from "@/lib/db";
 import bcrypt from "bcryptjs";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, canManageAccount } from "@/lib/auth";
 import { generateTempPassword } from "@/lib/password";
 import { sendWelcomeEmail } from "@/lib/email";
 import { NextResponse } from "next/server";
@@ -19,8 +20,15 @@ export async function POST(req) {
       return NextResponse.json({ message: permCheck.error }, { status: 403 });
     }
 
-    const { email, first_name, last_name, role_name, department } =
-      await req.json();
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const { email, first_name, last_name, role_name, department } = body;
+    if (typeof email !== "string" || email.length > 254 || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(email)) return invalid();
+    if (!await canManageAccount(permCheck.user, null, role_name)) {
+      return NextResponse.json({ message: "Restricted account change" }, { status: 403 });
+    }
+    const blocked = throttle(req, "users/create", permCheck.user.id, 15);
+    if (blocked) return blocked;
 
     if (!email || !role_name) {
       return NextResponse.json(
@@ -60,7 +68,7 @@ export async function POST(req) {
       ]
     );
 
-    // Send welcome email (non-blocking – log errors but don't fail the request)
+    let delivered = false;
     try {
       await sendWelcomeEmail({
         to: email,
@@ -68,20 +76,21 @@ export async function POST(req) {
         tempPassword,
         role: role_name,
       });
+      delivered = true;
     } catch (emailError) {
-      console.error("Failed to send welcome email:", emailError.message);
+      console.error("Failed to send welcome email:", emailError?.code || "ERROR");
     }
 
     return NextResponse.json(
       {
         message: "User created successfully",
         userId: result.insertId,
-        tempPassword, // returned so admin can share manually if email fails
+        ...(delivered ? {} : { tempPassword }),
       },
       { status: 201 }
     );
   } catch (err) {
-    console.error("POST /api/users/create error:", err);
+    console.error("POST /api/users/create error:", err?.code || "ERROR");
     if (err.code === "ER_DUP_ENTRY") {
       return NextResponse.json(
         { message: "A user with that email already exists" },

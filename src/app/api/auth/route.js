@@ -1,13 +1,20 @@
+import { readBody, invalid, throttle } from "@/lib/security.mjs";
+import { cookieOptions, signSession } from "@/lib/auth";
 // src/app/api/auth/route.js
 
 import pool from "@/lib/db";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
+
 import { NextResponse } from "next/server";
 
 export async function POST(req) {
   try {
-    const { email, password } = await req.json();
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const { email, password } = body;
+    if (typeof email !== "string" || !email.trim() || email.length > 254 || !password) return invalid();
+    const blocked = throttle(req, "auth", email.trim().toLowerCase(), 12);
+    if (blocked) return blocked;
 
     if (!process.env.JWT_SECRET) {
       console.error("JWT_SECRET is not defined!");
@@ -17,10 +24,7 @@ export async function POST(req) {
       );
     }
 
-    // Query the users table (RBAC) first; fall back to legacy admins table.
-    let user = null;
-
-    const [userRows] = await pool.query(
+    const [userRows] = await pool.execute(
       `SELECT u.id, u.email, u.passwordHash, u.must_change_password,
               u.first_name, u.last_name, r.name AS role
        FROM users u
@@ -29,47 +33,17 @@ export async function POST(req) {
       [email]
     );
 
-    if (userRows.length) {
-      user = userRows[0];
-    } else {
-      // Legacy fallback – admins table
-      const [adminRows] = await pool.query(
-        "SELECT * FROM admins WHERE email = ?",
-        [email]
-      );
-      if (adminRows.length) {
-        user = { ...adminRows[0], role: adminRows[0].role || "admin", must_change_password: 0 };
-      }
-    }
-
-    if (!user) {
+    const user = userRows[0];
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       return NextResponse.json(
-        { message: "User not found" },
-        { status: 404 }
-      );
-    }
-
-    const isValid = await bcrypt.compare(password, user.passwordHash);
-
-    if (!isValid) {
-      return NextResponse.json(
-        { message: "Invalid password" },
+        { message: "Invalid email or password" },
         { status: 401 }
       );
     }
 
     const mustChangePassword = Boolean(user.must_change_password);
 
-    const token = jwt.sign(
-      {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        must_change_password: mustChangePassword,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" }
-    );
+    const token = signSession(user);
 
     const response = NextResponse.json(
       {
@@ -80,19 +54,11 @@ export async function POST(req) {
       { status: 200 }
     );
 
-    response.cookies.set({
-      name: "token",
-      value: token,
-      httpOnly: true,
-      secure: false,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24, // 1 day
-    });
+    response.cookies.set({ ...cookieOptions, value: token });
 
     return response;
   } catch (err) {
-    console.error("Auth error:", err);
+    console.error("Auth error:", err?.code || "ERROR");
     return NextResponse.json(
       { message: "Server error" },
       { status: 500 }

@@ -1,8 +1,9 @@
+import { readBody, invalid, throttle } from "@/lib/security.mjs";
 // src/app/api/auth/reset-password/route.js
 
 import pool from "@/lib/db";
 import bcrypt from "bcryptjs";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, canManageAccount } from "@/lib/auth";
 import { generateTempPassword } from "@/lib/password";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { NextResponse } from "next/server";
@@ -21,14 +22,16 @@ export async function POST(req) {
       return NextResponse.json({ message: permCheck.error }, { status: 403 });
     }
 
-    const { userId } = await req.json();
-
-    if (!userId) {
-      return NextResponse.json(
-        { message: "userId is required" },
-        { status: 400 }
-      );
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const { userId } = body;
+    if (!userId) return invalid();
+    if (!await canManageAccount(permCheck.user, userId)) {
+      return NextResponse.json({ message: "Restricted account change" }, { status: 403 });
     }
+    const blocked = throttle(req, "auth/reset-password", permCheck.user.id, 10);
+    if (blocked) return blocked;
+
 
     const [rows] = await pool.query(
       "SELECT id, email, first_name FROM users WHERE id = ?",
@@ -48,26 +51,27 @@ export async function POST(req) {
       [passwordHash, userId]
     );
 
-    // Send reset email (non-blocking)
+    let delivered = false;
     try {
       await sendPasswordResetEmail({
         to: user.email,
         firstName: user.first_name || user.email,
         tempPassword,
       });
+      delivered = true;
     } catch (emailError) {
-      console.error("Failed to send password reset email:", emailError.message);
+      console.error("Failed to send password reset email:", emailError?.code || "ERROR");
     }
 
     return NextResponse.json(
       {
         message: "Password reset successfully",
-        tempPassword, // returned so admin can share manually if email fails
+        ...(delivered ? {} : { tempPassword }),
       },
       { status: 200 }
     );
   } catch (err) {
-    console.error("POST /api/auth/reset-password error:", err);
+    console.error("POST /api/auth/reset-password error:", err?.code || "ERROR");
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }

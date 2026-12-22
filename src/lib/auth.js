@@ -1,67 +1,63 @@
-// src/lib/auth.js
-
 import jwt from "jsonwebtoken";
+import { createHmac } from "node:crypto";
 import pool from "@/lib/db";
 
-export function verifyAuth(req) {
+export const cookieOptions = {
+  name: "token", httpOnly: true, secure: process.env.NODE_ENV === "production",
+  sameSite: "lax", path: "/", maxAge: 86400,
+};
+
+// Never include the password hash itself in a token. Rehashing revokes old sessions.
+function binding(user) {
+  return createHmac("sha256", process.env.JWT_SECRET)
+    .update(JSON.stringify(["session-v1", user.id, user.email, user.role, user.passwordHash]))
+    .digest("base64url");
+}
+
+export function signSession(user) {
+  return jwt.sign({ id: user.id, binding: binding(user) }, process.env.JWT_SECRET,
+    { algorithm: "HS256", expiresIn: "1d" });
+}
+
+const unauthorized = { ok: false, error: "Unauthorized" };
+
+export async function verifyAuth(req, { allowPending = false, permission = null } = {}) {
   try {
-    let token = null;
+    const token = req.cookies.get("token")?.value;
+    if (!token) return unauthorized;
+    const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+    if (!claims.binding || !claims.exp || !Number.isSafeInteger(claims.id)) return unauthorized;
 
-    // Try Authorization header first
-    const auth = req.headers.get("authorization");
-    if (auth && auth.startsWith("Bearer ")) {
-      token = auth.slice(7);
-    }
-
-    // If no Authorization header, try cookie
-    if (!token) {
-      const cookieHeader = req.headers.get("cookie") || "";
-      const match = cookieHeader.match(/token=([^;]+)/);
-      token = match?.[1];
-    }
-
-    if (!token) {
-      return { ok: false, error: "Missing token" };
-    }
-
-    // Decode the token if it's URL-encoded
-    token = decodeURIComponent(token);
-
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    return { ok: true, user: payload, payload };
-  } catch (e) {
-    console.error("Auth verification error:", e.message);
-    return { ok: false, error: "Invalid or expired token" };
+    const [[record]] = await pool.execute(
+      `SELECT u.id, u.email, u.passwordHash, u.must_change_password, r.name AS role,
+        EXISTS (SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+                WHERE rp.role_id = u.role_id AND p.name = ?) AS allowed
+       FROM users u JOIN roles r ON u.role_id = r.id
+       WHERE u.id = ? AND u.status = 'active'`, [permission, claims.id]);
+    if (!record || claims.binding !== binding(record)) return unauthorized;
+    if (record.must_change_password && !allowPending)
+      return { ok: false, error: "Password change required" };
+    if (permission && !record.allowed)
+      return { ok: false, error: "Insufficient permissions" };
+    const { id, email, role, must_change_password } = record;
+    return { ok: true, user: { id, email, role, must_change_password: Boolean(must_change_password) } };
+  } catch {
+    return unauthorized;
   }
 }
 
-/**
- * Verify the JWT and check that the authenticated user holds the given
- * permission in the database. Returns { ok, user } or { ok, error }.
- */
-export async function checkPermission(req, permission) {
-  const auth = verifyAuth(req);
-  if (!auth.ok) {
-    return { ok: false, error: "Unauthorized" };
-  }
+export function checkPermission(req, permission) {
+  if (typeof permission !== "string" || !permission.trim()) return unauthorized;
+  return verifyAuth(req, { permission });
+}
 
-  try {
-    const [rows] = await pool.query(
-      `SELECT p.name
-       FROM permissions p
-       INNER JOIN role_permissions rp ON p.id = rp.permission_id
-       INNER JOIN users u ON u.role_id = rp.role_id
-       WHERE u.id = ? AND p.name = ?`,
-      [auth.user.id, permission]
-    );
-
-    if (rows.length === 0) {
-      return { ok: false, error: "Insufficient permissions" };
-    }
-
-    return { ok: true, user: auth.user };
-  } catch (error) {
-    console.error("Permission check error:", error);
-    return { ok: false, error: "Error checking permissions" };
-  }
+// A delegated user manager may maintain ordinary users, never administrators.
+export async function canManageAccount(actor, id, role, status) {
+  if (id === actor.id && ((role && role !== actor.role) || status === "inactive")) return false;
+  if (actor.role === "admin") return true;
+  if (role && !["employee", "manager"].includes(role)) return false;
+  if (!id) return true;
+  const [[target]] = await pool.execute(
+    "SELECT r.name AS role FROM users u JOIN roles r ON u.role_id = r.id WHERE u.id = ?", [id]);
+  return target && target.role !== "admin";
 }

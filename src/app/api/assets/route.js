@@ -1,3 +1,4 @@
+import { readBody, invalid, validPage } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
@@ -11,6 +12,7 @@ export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
     const availableOnly = searchParams.get("available") === "true";
+    if (!validPage(searchParams)) return invalid();
     const hasPage = searchParams.has("page");
 
 
@@ -114,7 +116,7 @@ export async function GET(req) {
 
     return new Response(JSON.stringify({ data: rows, total }), { status: 200 });
   } catch (err) {
-    console.error("GET /api/assets error:", err);
+    console.error("GET /api/assets error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to fetch assets" }),
       { status: 500 }
@@ -134,7 +136,9 @@ export async function POST(req) {
 
 
   try {
-    const data = await req.json();
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const data = body;
 
     const required = ["asset_code", "serial_no"];
     for (const field of required) {
@@ -198,7 +202,7 @@ export async function POST(req) {
       { status: 201 }
     );
   } catch (err) {
-    console.error("POST /api/assets error:", err);
+    console.error("POST /api/assets error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to create asset" }),
       { status: 500 }

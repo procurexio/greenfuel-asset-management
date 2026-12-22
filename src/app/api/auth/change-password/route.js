@@ -1,8 +1,10 @@
+import { readBody, invalid, throttle } from "@/lib/security.mjs";
+import { cookieOptions, signSession } from "@/lib/auth";
 // src/app/api/auth/change-password/route.js
 
 import pool from "@/lib/db";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
+
 import { verifyAuth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
@@ -14,12 +16,16 @@ import { NextResponse } from "next/server";
  */
 export async function POST(req) {
   try {
-    const auth = verifyAuth(req);
+    const auth = await verifyAuth(req, { allowPending: true });
     if (!auth.ok) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    const { currentPassword, newPassword } = await req.json();
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const { currentPassword, newPassword } = body;
+    const blocked = throttle(req, "auth/change-password", auth.user.id, 6);
+    if (blocked) return blocked;
 
     if (!currentPassword || !newPassword) {
       return NextResponse.json(
@@ -28,6 +34,9 @@ export async function POST(req) {
       );
     }
 
+    if (newPassword === currentPassword || Buffer.byteLength(newPassword) > 72) {
+      return NextResponse.json({ message: "Choose a different password of at most 72 bytes" }, { status: 400 });
+    }
     if (newPassword.length < 8) {
       return NextResponse.json(
         { message: "New password must be at least 8 characters" },
@@ -57,41 +66,23 @@ export async function POST(req) {
 
     const newHash = await bcrypt.hash(newPassword, 12);
 
-    await pool.query(
-      "UPDATE users SET passwordHash = ?, must_change_password = 0 WHERE id = ?",
-      [newHash, auth.user.id]
+    const [result] = await pool.execute(
+      "UPDATE users SET passwordHash = ?, must_change_password = 0 WHERE id = ? AND passwordHash = ? AND status = 'active'",
+      [newHash, auth.user.id, user.passwordHash]
     );
-
-    // Issue a fresh token without must_change_password flag
-    const newToken = jwt.sign(
-      {
-        id: auth.user.id,
-        email: auth.user.email,
-        role: auth.user.role,
-        must_change_password: false,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" }
-    );
+    if (!result.affectedRows) return NextResponse.json({ message: "Sign in again" }, { status: 401 });
+    const newToken = signSession({ ...auth.user, passwordHash: newHash });
 
     const response = NextResponse.json(
       { message: "Password changed successfully", success: true },
       { status: 200 }
     );
 
-    response.cookies.set({
-      name: "token",
-      value: newToken,
-      httpOnly: true,
-      secure: false,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24,
-    });
+    response.cookies.set({ ...cookieOptions, value: newToken });
 
     return response;
   } catch (err) {
-    console.error("POST /api/auth/change-password error:", err);
+    console.error("POST /api/auth/change-password error:", err?.code || "ERROR");
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }

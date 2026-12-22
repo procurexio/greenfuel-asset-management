@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
  * Returns the currently logged-in user's basic info from the JWT payload.
  */
 export async function GET(req) {
-  const auth = verifyAuth(req);
+  const auth = await verifyAuth(req, { allowPending: true });
   if (!auth.ok) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }

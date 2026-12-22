@@ -40,7 +40,7 @@ export async function GET(req, context) {
 
   } catch (err) {
 
-    console.error(err);
+    console.error("software/[id]/assets operation failed", err?.code || "ERROR");
 
     return new Response(JSON.stringify({
       message: "Failed to fetch assets"

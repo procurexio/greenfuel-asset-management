@@ -1,3 +1,4 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 
@@ -29,7 +30,7 @@ export async function GET(req, context) {
     if (!rows.length) return new Response(JSON.stringify({ message: "Asset not found" }), { status: 404 });
     return new Response(JSON.stringify(rows[0]), { status: 200 });
   } catch (err) {
-    console.error(err);
+    console.error("assets/[id] operation failed", err?.code || "ERROR");
     return new Response(JSON.stringify({ message: "Failed to fetch asset" }), { status: 500 });
   }
 }
@@ -41,7 +42,9 @@ export async function PUT(req, context) {
 
   const params = await context.params; // ✅ FIXED: Await params
   const { id } = params;
-  const data = await req.json();
+  const body = await readBody(req);
+  if (!body) return invalid();
+  const data = body;
 
   try {
     const query = `
@@ -72,7 +75,7 @@ export async function PUT(req, context) {
 
     return new Response(JSON.stringify({ message: "Asset updated successfully" }), { status: 200 });
   } catch (err) {
-    console.error(err);
+    console.error("assets/[id] operation failed", err?.code || "ERROR");
     return new Response(JSON.stringify({ message: "Failed to update asset" }), { status: 500 });
   }
 }
@@ -95,7 +98,7 @@ export async function DELETE(req, context) {
   try {
     await conn.beginTransaction();
 
-    const [rows] = await conn.query("SELECT asset_code, status FROM assets WHERE id = ?", [id]);
+    const [rows] = await conn.query("SELECT asset_code, status FROM assets WHERE id = ? FOR UPDATE", [id]);
     if (!rows.length) {
       await conn.rollback();
       return new Response(JSON.stringify({ message: "Asset not found" }), { status: 404 });
@@ -117,10 +120,11 @@ export async function DELETE(req, context) {
     await conn.query("DELETE FROM assets WHERE id = ?", [id]);
 
     await conn.commit();
+    console.info("asset.deleted", { actorId: auth.user.id, assetId: rows[0].asset_code });
     return new Response(JSON.stringify({ message: "Asset permanently deleted successfully" }), { status: 200 });
   } catch (err) {
     await conn.rollback();
-    console.error("Permanent deletion error:", err);
+    console.error("Permanent deletion error:", err?.code || "ERROR");
     return new Response(JSON.stringify({ message: "Failed to delete asset permanently" }), { status: 500 });
   } finally {
     conn.release();

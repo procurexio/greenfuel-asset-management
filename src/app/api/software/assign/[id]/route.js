@@ -22,13 +22,15 @@ export async function DELETE(req, context) {
       `
       SELECT software_id, asset_id
       FROM software_assignments
-      WHERE id = ?
+      WHERE id = ? AND removed_at IS NULL FOR UPDATE
       `,
       [id]
     );
 
-    if (!assignment)
-      throw new Error("Assignment not found");
+    if (!assignment) {
+      await conn.rollback();
+      return Response.json({ message: "Assignment not found" }, { status: 404 });
+    }
 
     await conn.query(
       `
@@ -42,7 +44,7 @@ export async function DELETE(req, context) {
     await conn.query(
       `
       UPDATE software
-      SET seats_used = seats_used - 1
+      SET seats_used = GREATEST(seats_used - 1, 0)
       WHERE id = ?
       `,
       [assignment.software_id]
@@ -58,7 +60,7 @@ export async function DELETE(req, context) {
 
       performedBy: auth.user.email,
 
-    });
+    }, conn);
 
     await conn.commit();
 
@@ -68,7 +70,7 @@ export async function DELETE(req, context) {
 
     await conn.rollback();
 
-    console.error(err);
+    console.error("software/assign/[id] operation failed", err?.code || "ERROR");
 
     return new Response(JSON.stringify({ message: "Removal failed" }), { status: 500 });
 

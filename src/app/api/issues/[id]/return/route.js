@@ -52,7 +52,7 @@ export async function POST(req, { params }) {
       assetCode: issue.asset_code,
       description: "Asset returned to inventory",
       performedBy: auth.user?.email || "IT Admin",
-    });
+    }, conn);
 
     await conn.commit();
 
@@ -62,7 +62,7 @@ export async function POST(req, { params }) {
     );
   } catch (err) {
     await conn.rollback();
-    console.error(err);
+    console.error("issues/[id]/return operation failed", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to return asset" }),
       { status: 500 }

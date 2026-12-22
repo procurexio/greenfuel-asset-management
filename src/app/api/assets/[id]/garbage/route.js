@@ -1,3 +1,4 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
@@ -9,7 +10,9 @@ export async function POST(req, { params }) {
   }
 
 
-  const { reason } = await req.json();
+  const body = await readBody(req);
+  if (!body) return invalid();
+  const { reason } = body;
   const conn = await pool.getConnection();
 
   try {
@@ -49,7 +52,7 @@ export async function POST(req, { params }) {
       assetCode: asset.asset_code,
       description: `Asset ${asset.asset_code} marked as garbage`,
       performedBy: auth.user?.email || "IT Admin",
-    });
+    }, conn);
 
     await conn.commit();
 
@@ -59,7 +62,7 @@ export async function POST(req, { params }) {
     );
   } catch (err) {
     await conn.rollback();
-    console.error(err);
+    console.error("assets/[id]/garbage operation failed", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to mark garbage" }),
       { status: 500 }

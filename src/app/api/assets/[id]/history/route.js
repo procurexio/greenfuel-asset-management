@@ -111,7 +111,7 @@ export async function GET(req, context) {
       { status: 200 }
     );
   } catch (err) {
-    console.error("GET asset history error:", err);
+    console.error("GET asset history error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to load asset history" }),
       { status: 500 }

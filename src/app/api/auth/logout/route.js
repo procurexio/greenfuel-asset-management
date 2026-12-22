@@ -1,3 +1,4 @@
+import { cookieOptions } from "@/lib/auth";
 // src/app/api/auth/logout/route.js
 
 import { NextResponse } from "next/server";
@@ -8,15 +9,7 @@ export async function POST() {
     { status: 200 }
   );
 
-  response.cookies.set({
-    name: "token",
-    value: "",
-    httpOnly: true,
-    secure: false,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 0,
-  });
+  response.cookies.set({ ...cookieOptions, value: "", maxAge: 0 });
 
   return response;
 }

@@ -1,7 +1,8 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 // src/app/api/users/delete/route.js
 
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, canManageAccount } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 /**
@@ -16,14 +17,14 @@ export async function DELETE(req) {
       return NextResponse.json({ message: permCheck.error }, { status: 403 });
     }
 
-    const { userId, permanent } = await req.json();
-
-    if (!userId) {
-      return NextResponse.json(
-        { message: "userId is required" },
-        { status: 400 }
-      );
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const { userId, permanent } = body;
+    if (!userId) return invalid();
+    if (!await canManageAccount(permCheck.user, userId)) {
+      return NextResponse.json({ message: "Restricted account change" }, { status: 403 });
     }
+
 
     // Prevent self-deactivation / self-deletion
     if (userId === permCheck.user.id) {
@@ -55,7 +56,7 @@ export async function DELETE(req) {
       );
     }
   } catch (err) {
-    console.error("DELETE /api/users/delete error:", err);
+    console.error("DELETE /api/users/delete error:", err?.code || "ERROR");
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }

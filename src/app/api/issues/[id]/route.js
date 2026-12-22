@@ -1,3 +1,4 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 
@@ -28,7 +29,7 @@ export async function GET(req, context) {
 
     return new Response(JSON.stringify(rows[0]), { status: 200 });
   } catch (err) {
-    console.error("GET issue by id error:", err);
+    console.error("GET issue by id error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to fetch issue" }),
       { status: 500 }
@@ -46,7 +47,9 @@ export async function PUT(req, context) {
   try {
     const params = await context.params;
     const id = params.id;
-    const data = await req.json();
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const data = body;
 
     const query = `
       UPDATE issues SET
@@ -90,7 +93,7 @@ export async function PUT(req, context) {
       { status: 200 }
     );
   } catch (err) {
-    console.error("PUT issue error:", err);
+    console.error("PUT issue error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to update issue" }),
       { status: 500 }

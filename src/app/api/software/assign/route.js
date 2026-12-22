@@ -1,3 +1,4 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
@@ -13,13 +14,24 @@ export async function POST(req) {
     }), { status: auth.error === "Unauthorized" ? 401 : 403 });
 
 
+  const body = await readBody(req);
+  if (!body) return invalid();
+  const { software_id, asset_id } = body;
+  if (!software_id || !asset_id) return invalid();
+
   const conn = await pool.getConnection();
-
   try {
-
-    const { software_id, asset_id } = await req.json();
-
     await conn.beginTransaction();
+
+    /* Check seat availability */
+    const [[software]] = await conn.query(
+      `
+      SELECT name, seats_total, seats_used
+      FROM software
+      WHERE id = ? AND deleted_at IS NULL FOR UPDATE
+      `,
+      [software_id]
+    );
 
     /* Prevent duplicate assignment */
     const [[existing]] = await conn.query(
@@ -42,17 +54,7 @@ export async function POST(req) {
 
     }
 
-    /* Check seat availability */
-    const [[software]] = await conn.query(
-      `
-      SELECT name, seats_total, seats_used
-      FROM software
-      WHERE id = ?
-      `,
-      [software_id]
-    );
-
-    if (software.seats_used >= software.seats_total) {
+    if (!software || software.seats_used >= software.seats_total) {
 
       await conn.rollback();
 
@@ -91,7 +93,7 @@ export async function POST(req) {
 
       performedBy: auth.user.email,
 
-    });
+    }, conn);
 
     await conn.commit();
 
@@ -105,7 +107,7 @@ export async function POST(req) {
 
     await conn.rollback();
 
-    console.error(err);
+    console.error("software/assign operation failed", err?.code || "ERROR");
 
     return new Response(JSON.stringify({
       message: "Assignment failed"

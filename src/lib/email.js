@@ -8,15 +8,21 @@ import nodemailer from "nodemailer";
  */
 function createTransporter() {
   return nodemailer.createTransport({
+    disableFileAccess: true,
+    disableUrlAccess: true,
     host: process.env.SMTP_HOST,
     port: parseInt(process.env.SMTP_PORT || "587", 10),
     secure: process.env.SMTP_SECURE === "true",
+    requireTLS: process.env.SMTP_SECURE !== "true",
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
     },
   });
 }
+
+const escapeHtml = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+  .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 const FROM_ADDRESS =
   process.env.SMTP_FROM || `"Greenfuel Asset Management" <noreply@greenfuelenergy.in>`;
@@ -33,6 +39,7 @@ const FROM_ADDRESS =
  */
 export async function sendWelcomeEmail({ to, firstName, tempPassword, role, loginUrl }) {
   const url = loginUrl || process.env.APP_URL || "http://localhost:5000";
+  if (process.env.NODE_ENV === "production" && new URL(url).protocol !== "https:") throw new Error("HTTPS application URL required");
 
   const transporter = createTransporter();
 
@@ -62,19 +69,19 @@ export async function sendWelcomeEmail({ to, firstName, tempPassword, role, logi
       <h1>🌿 Greenfuel Asset Management</h1>
     </div>
     <div class="body">
-      <p>Hi <strong>${firstName}</strong>,</p>
+      <p>Hi <strong>${escapeHtml(firstName)}</strong>,</p>
       <p>
         Welcome to the Greenfuel Asset Management System! An administrator has created
-        an account for you with the role of <strong>${role.charAt(0).toUpperCase() + role.slice(1)}</strong>.
+        an account for you with the role of <strong>${escapeHtml(role.charAt(0).toUpperCase() + role.slice(1))}</strong>.
       </p>
 
       <div class="credentials">
-        <p>📧 <strong>Email:</strong> ${to}</p>
+        <p>📧 <strong>Email:</strong> ${escapeHtml(to)}</p>
         <p>🔑 <strong>Temporary Password:</strong> ${tempPassword}</p>
       </div>
 
       <p>Click the button below to log in for the first time:</p>
-      <a class="btn" href="${url}">Login to Greenfuel</a>
+      <a class="btn" href="${escapeHtml(url)}">Login to Greenfuel</a>
 
       <div class="warning">
         ⚠️ <strong>Important:</strong> You will be asked to set a new password when you log in
@@ -95,7 +102,7 @@ export async function sendWelcomeEmail({ to, firstName, tempPassword, role, logi
 
   await transporter.sendMail({
     from: FROM_ADDRESS,
-    to,
+    to: { address: to, name: "" },
     subject: "Your Greenfuel Asset Management Account",
     html,
     text: `Hi ${firstName},\n\nWelcome to Greenfuel Asset Management!\n\nYour login details:\nEmail: ${to}\nTemporary Password: ${tempPassword}\n\nPlease log in at ${url} and change your password immediately.\n\nThis is a system-generated email. Please do not reply.`,
@@ -113,6 +120,7 @@ export async function sendWelcomeEmail({ to, firstName, tempPassword, role, logi
  */
 export async function sendPasswordResetEmail({ to, firstName, tempPassword, loginUrl }) {
   const url = loginUrl || process.env.APP_URL || "http://localhost:5000";
+  if (process.env.NODE_ENV === "production" && new URL(url).protocol !== "https:") throw new Error("HTTPS application URL required");
 
   const transporter = createTransporter();
 
@@ -142,19 +150,19 @@ export async function sendPasswordResetEmail({ to, firstName, tempPassword, logi
       <h1>🔒 Password Reset</h1>
     </div>
     <div class="body">
-      <p>Hi <strong>${firstName}</strong>,</p>
+      <p>Hi <strong>${escapeHtml(firstName)}</strong>,</p>
       <p>
         An administrator has reset your password for the Greenfuel Asset Management System.
         Your new temporary credentials are below.
       </p>
 
       <div class="credentials">
-        <p>📧 <strong>Email:</strong> ${to}</p>
+        <p>📧 <strong>Email:</strong> ${escapeHtml(to)}</p>
         <p>🔑 <strong>Temporary Password:</strong> ${tempPassword}</p>
       </div>
 
       <p>Click the button below to log in and set a new permanent password:</p>
-      <a class="btn" href="${url}">Login to Greenfuel</a>
+      <a class="btn" href="${escapeHtml(url)}">Login to Greenfuel</a>
 
       <div class="warning">
         ⚠️ <strong>Important:</strong> You will be required to change your password
@@ -175,7 +183,7 @@ export async function sendPasswordResetEmail({ to, firstName, tempPassword, logi
 
   await transporter.sendMail({
     from: FROM_ADDRESS,
-    to,
+    to: { address: to, name: "" },
     subject: "Greenfuel Asset Management — Password Reset",
     html,
     text: `Hi ${firstName},\n\nYour password has been reset.\n\nEmail: ${to}\nNew Temporary Password: ${tempPassword}\n\nPlease log in at ${url} and change your password immediately.\n\nThis is a system-generated email. Please do not reply.`,

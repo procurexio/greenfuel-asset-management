@@ -58,7 +58,7 @@ export async function GET(req) {
       { status: 200 }
     );
   } catch (err) {
-    console.error("Dashboard stats error:", err);
+    console.error("Dashboard stats error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to load dashboard stats" }),
       { status: 500 }

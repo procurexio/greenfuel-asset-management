@@ -1,3 +1,4 @@
+import { throttle, csvCell } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 
@@ -6,6 +7,8 @@ export async function GET(req) {
   if (!auth.ok) {
     return new Response("Unauthorized", { status: auth.error === "Unauthorized" ? 401 : 403 });
   }
+    const blocked = throttle(req, "reports", auth.user.id, 10);
+    if (blocked) return blocked;
 
 
   const { searchParams } = new URL(req.url);
@@ -145,6 +148,7 @@ export async function GET(req) {
         break;
 
       case "software_inventory":
+        const showKeys = (await checkPermission(req, "manage_software")).ok;
         filename = "software-inventory.csv";
         [rows] = await pool.query(`
           SELECT
@@ -153,7 +157,7 @@ export async function GET(req) {
             COALESCE(s.version, '-') AS 'Version',
             COALESCE(s.vendor, '-') AS 'Vendor',
             s.license_type AS 'License Type',
-            COALESCE(s.license_key, '-') AS 'License Key',
+            ${showKeys ? "COALESCE(s.license_key, '-')" : "'Restricted'"} AS 'License Key',
             COALESCE(s.seats_total, 0) AS 'Total Seats',
             COALESCE(s.seats_used, 0) AS 'Seats Used',
             (COALESCE(s.seats_total,0) - COALESCE(s.seats_used,0)) AS 'Available Seats',
@@ -240,7 +244,7 @@ export async function GET(req) {
     const csvRows = rows.map(r =>
       Object.values(r)
         .map(v => {
-          const val = String(v ?? "-").replace(/"/g, '""');
+          const val = csvCell(v);
           return `"${val}"`;
         })
         .join(",")
@@ -263,7 +267,7 @@ export async function GET(req) {
         { status: 409 }
       );
     }
-    console.error(err);
+    console.error("reports operation failed", err?.code || "ERROR");
     return new Response(
       JSON.stringify({
         message: "Failed to register software"

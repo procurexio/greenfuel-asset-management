@@ -1,3 +1,4 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
@@ -18,9 +19,10 @@ export async function GET(req, context) {
     if (!rows.length)
       return new Response(JSON.stringify({ message: "Software not found" }), { status: 404 });
 
+    if (!(await checkPermission(req, "manage_software")).ok) rows[0].license_key = null;
     return new Response(JSON.stringify(rows[0]), { status: 200 });
   } catch (err) {
-    console.error(err);
+    console.error("software/[id] operation failed", err?.code || "ERROR");
     return new Response(JSON.stringify({ message: "Failed to fetch software" }), { status: 500 });
   }
 }
@@ -32,7 +34,9 @@ export async function PUT(req, context) {
 
   const { id } = await context.params;
 
-  const data = await req.json();
+  const body = await readBody(req);
+  if (!body) return invalid();
+  const data = body;
   
   const normalizeDate = (d) =>
   d ? new Date(d).toISOString().slice(0, 10) : null;
@@ -64,11 +68,11 @@ export async function PUT(req, context) {
       eventType: "SOFTWARE_UPDATED",
       description: `Software updated: ${data.name}`,
       performedBy: auth.user.email,
-    });
+    }, conn);
 
     return new Response(JSON.stringify({ message: "Software updated" }), { status: 200 });
   } catch (err) {
-    console.error(err);
+    console.error("software/[id] operation failed", err?.code || "ERROR");
     return new Response(JSON.stringify({ message: "Update failed" }), { status: 500 });
   }
 }
@@ -115,7 +119,7 @@ export async function DELETE(req, context) {
       eventType: "SOFTWARE_DELETED",
       description: `Software deleted: ${software.name}`,
       performedBy: auth.user.email,
-    });
+    }, conn);
 
     await conn.commit();
 
@@ -128,7 +132,7 @@ export async function DELETE(req, context) {
 
     await conn.rollback();
 
-    console.error(err);
+    console.error("software/[id] operation failed", err?.code || "ERROR");
 
     return new Response(
       JSON.stringify({ message: "Delete failed" }),

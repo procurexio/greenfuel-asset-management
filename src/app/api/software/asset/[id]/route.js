@@ -30,7 +30,7 @@ export async function GET(req, context) {
 
     return new Response(JSON.stringify(rows), { status: 200 });
   } catch (err) {
-    console.error(err);
+    console.error("software/asset/[id] operation failed", err?.code || "ERROR");
     return new Response(JSON.stringify({ message: "Failed to fetch assigned software" }), { status: 500 });
   }
 }

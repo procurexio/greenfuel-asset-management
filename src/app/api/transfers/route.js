@@ -1,3 +1,4 @@
+import { readBody, invalid, validPage } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
@@ -13,6 +14,7 @@ export async function GET(req) {
 
   try {
     const { searchParams } = new URL(req.url);
+    if (!validPage(searchParams)) return invalid();
     const hasPage = searchParams.has("page");
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "10", 10);
@@ -84,7 +86,7 @@ export async function GET(req) {
 
     return new Response(JSON.stringify({ data: rows, total }), { status: 200 });
   } catch (err) {
-    console.error("GET /api/transfers error:", err);
+    console.error("GET /api/transfers error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to fetch transfers" }),
       { status: 500 }
@@ -103,11 +105,13 @@ export async function POST(req) {
   }
 
 
+  const body = await readBody(req);
+  if (!body) return invalid();
+  const data = body;
+  if (!data.asset_code || !data.to_emp_code || !data.from_emp_code) return invalid();
+
   const conn = await pool.getConnection();
-
   try {
-    const data = await req.json();
-
     await conn.beginTransaction();
 
     /* 1️⃣ Validate asset */
@@ -124,7 +128,20 @@ export async function POST(req) {
       );
     }
 
-    /* 2️⃣ Insert transfer record */
+    const [owners] = await conn.execute(
+      "SELECT emp_code FROM issues WHERE asset_code = ? FOR UPDATE", [data.asset_code]
+    );
+    const [[recipient]] = await conn.execute(
+      "SELECT emp_code, employee_name, department, division, location, designation, phone, email FROM issues WHERE emp_code = ? ORDER BY id DESC LIMIT 1",
+      [data.to_emp_code]
+    );
+    if (owners.length !== 1 || !recipient ||
+        String(owners[0].emp_code) !== String(data.from_emp_code) ||
+        String(owners[0].emp_code) === String(recipient.emp_code)) {
+      await conn.rollback();
+      return Response.json({ message: "Ownership or recipient changed. Refresh the form." }, { status: 409 });
+    }
+
     await conn.query(
       `INSERT INTO transfers
        (from_emp_code, to_emp_code, asset_code, transfer_date, status)
@@ -135,14 +152,12 @@ export async function POST(req) {
     /* 3️⃣ Update issue ownership */
     await conn.query(
       `UPDATE issues
-       SET emp_code = ?, employee_name = ?, department = ?, division = ?, location = ?
+       SET emp_code = ?, employee_name = ?, department = ?, division = ?, location = ?,
+           designation = ?, phone = ?, email = ?
        WHERE asset_code = ?`,
       [
-        data.to_emp_code,
-        data.to_emp_name,
-        data.to_department,
-        data.to_division,
-        data.to_location,
+        recipient.emp_code, recipient.employee_name, recipient.department,
+        recipient.division, recipient.location, recipient.designation, recipient.phone, recipient.email,
         data.asset_code,
       ]
     );
@@ -153,7 +168,7 @@ export async function POST(req) {
       assetCode: data.asset_code,
       description: `Asset transferred from ${data.from_emp_code} to ${data.to_emp_code}`,
       performedBy: auth.user?.email || "IT Admin",
-    });
+    }, conn);
 
     await conn.commit();
 
@@ -163,7 +178,7 @@ export async function POST(req) {
     );
   } catch (err) {
     await conn.rollback();
-    console.error("POST /api/transfers error:", err);
+    console.error("POST /api/transfers error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to transfer asset" }),
       { status: 500 }

@@ -1,3 +1,4 @@
+import { readBody, invalid, validPage } from "@/lib/security.mjs";
 import pool from "@/lib/db";
 import { checkPermission } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
@@ -13,6 +14,7 @@ export async function GET(req) {
 
   try {
     const { searchParams } = new URL(req.url);
+    if (!validPage(searchParams)) return invalid();
     const hasPage = searchParams.has("page");
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "10", 10);
@@ -108,7 +110,7 @@ export async function GET(req) {
 
     return new Response(JSON.stringify({ data: rows, total }), { status: 200 });
   } catch (err) {
-    console.error("GET /api/issues error:", err);
+    console.error("GET /api/issues error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to fetch issues" }),
       { status: 500 }
@@ -127,10 +129,12 @@ export async function POST(req) {
   }
 
 
-  const conn = await pool.getConnection();
+  const body = await readBody(req);
+  if (!body) return invalid();
+  const data = body;
 
+  const conn = await pool.getConnection();
   try {
-    const data = await req.json();
     await conn.beginTransaction();
 
     const [[asset]] = await conn.query(
@@ -227,7 +231,7 @@ export async function POST(req) {
       assetCode: data.asset_code,
       description: `Issued to ${data.employee_name} (${data.emp_code})`,
       performedBy: auth.user?.email || "IT Admin",
-    });
+    }, conn);
 
     await conn.commit();
 
@@ -237,7 +241,7 @@ export async function POST(req) {
     );
   } catch (err) {
     await conn.rollback();
-    console.error("POST /api/issues error:", err);
+    console.error("POST /api/issues error:", err?.code || "ERROR");
     return new Response(
       JSON.stringify({ message: "Failed to create issue" }),
       { status: 500 }

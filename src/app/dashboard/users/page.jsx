@@ -106,7 +106,8 @@ function UserModal({ mode, user, onClose, onSaved }) {
         });
         data = await res.json();
         if (!res.ok) throw new Error(data.message || "Creation failed");
-        setTempPass(data.tempPassword || "");
+        if (data.tempPassword) setTempPass(data.tempPassword);
+      else { window.alert("Temporary password sent by email."); onClose(); }
         onSaved();
       }
     } catch (err) {
@@ -131,8 +132,7 @@ function UserModal({ mode, user, onClose, onSaved }) {
             </div>
             <h3 className="text-xl font-bold text-primary">User Created!</h3>
             <p className="text-secondary text-sm">
-              The account has been created and an invitation email has been sent.
-              If email delivery fails, share the temporary password below manually.
+              The account was created. Email failed. Please share the temporary password below manually.
             </p>
 
             <div className="w-full bg-[color:var(--surface-muted)] rounded-xl p-4 border border-default">
@@ -320,7 +320,8 @@ function ResetPasswordModal({ user, onClose }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Reset failed");
-      setTempPass(data.tempPassword || "");
+      if (data.tempPassword) setTempPass(data.tempPassword);
+      else { window.alert("Temporary password sent by email."); onClose(); }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -342,8 +343,7 @@ function ResetPasswordModal({ user, onClose }) {
             </div>
             <h3 className="text-xl font-bold text-primary">Password Reset!</h3>
             <p className="text-secondary text-sm">
-              A password reset email has been sent to <strong>{user.email}</strong>.
-              Share the temporary password below if the email doesn&apos;t arrive.
+              Email failed. Share the temporary password through a secure channel.
             </p>
             <div className="w-full bg-[color:var(--surface-muted)] rounded-xl p-4 border border-default">
               <p className="text-xs text-secondary mb-1">New Temporary Password</p>

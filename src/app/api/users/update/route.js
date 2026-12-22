@@ -1,7 +1,8 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 // src/app/api/users/update/route.js
 
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, canManageAccount } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 /**
@@ -15,15 +16,15 @@ export async function PUT(req) {
       return NextResponse.json({ message: permCheck.error }, { status: 403 });
     }
 
-    const { userId, first_name, last_name, department, role_name, status } =
-      await req.json();
-
-    if (!userId) {
-      return NextResponse.json(
-        { message: "userId is required" },
-        { status: 400 }
-      );
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const { userId, first_name, last_name, department, role_name, status } = body;
+    if (!userId) return invalid();
+    if (status !== undefined && !["active", "inactive"].includes(status)) return invalid();
+    if (!await canManageAccount(permCheck.user, userId, role_name, status)) {
+      return NextResponse.json({ message: "Restricted account change" }, { status: 403 });
     }
+
 
     const setClauses = [];
     const params = [];
@@ -74,7 +75,7 @@ export async function PUT(req) {
       { status: 200 }
     );
   } catch (err) {
-    console.error("PUT /api/users/update error:", err);
+    console.error("PUT /api/users/update error:", err?.code || "ERROR");
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }

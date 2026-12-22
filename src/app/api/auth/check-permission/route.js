@@ -1,3 +1,4 @@
+import { readBody, invalid } from "@/lib/security.mjs";
 // src/app/api/auth/check-permission/route.js
 
 import { checkPermission } from "@/lib/auth";
@@ -10,7 +11,9 @@ import { NextResponse } from "next/server";
  */
 export async function POST(req) {
   try {
-    const { permission } = await req.json();
+    const body = await readBody(req);
+    if (!body) return invalid();
+    const { permission } = body;
 
     if (!permission) {
       return NextResponse.json(
@@ -22,7 +25,7 @@ export async function POST(req) {
     const result = await checkPermission(req, permission);
     return NextResponse.json({ allowed: result.ok }, { status: 200 });
   } catch (err) {
-    console.error("POST /api/auth/check-permission error:", err);
+    console.error("POST /api/auth/check-permission error:", err?.code || "ERROR");
     return NextResponse.json({ allowed: false }, { status: 200 });
   }
 }
