@@ -1,14 +1,17 @@
+import { invalid, routeId } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
-export async function POST(req, { params }) {
+export async function POST(req, context) {
   const auth = await checkPermission(req, "manage_issues");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
 
+  const id = await routeId(context);
+  if (!id) return invalid();
   const conn = await pool.getConnection();
 
   try {
@@ -16,7 +19,7 @@ export async function POST(req, { params }) {
 
     const [[issue]] = await conn.query(
       `SELECT asset_code FROM issues WHERE id = ?`,
-      [params.id]
+      [id]
     );
 
     if (!issue) {
@@ -29,7 +32,7 @@ export async function POST(req, { params }) {
       [issue.asset_code]
     );
 
-    if (asset.status !== "ISSUED") {
+    if (asset?.status !== "ISSUED") {
       await conn.rollback();
       return new Response(
         JSON.stringify({ message: "Asset is not currently issued" }),
@@ -44,7 +47,7 @@ export async function POST(req, { params }) {
 
     await conn.query(
       `DELETE FROM issues WHERE id = ?`,
-      [params.id]
+      [id]
     );
 
     await logHistory({

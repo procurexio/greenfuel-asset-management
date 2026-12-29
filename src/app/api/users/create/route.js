@@ -1,9 +1,9 @@
-import { readBody, invalid, throttle } from "@/lib/security.mjs";
+import { readBody, invalid, throttle, dbFailure } from "@/lib/security.mjs";
 // src/app/api/users/create/route.js
 
 import pool from "@/lib/db";
 import bcrypt from "bcryptjs";
-import { checkPermission, canManageAccount } from "@/lib/auth";
+import { checkPermission, canManageAccount, denied } from "@/lib/auth";
 import { generateTempPassword } from "@/lib/password";
 import { sendWelcomeEmail } from "@/lib/email";
 import { NextResponse } from "next/server";
@@ -17,7 +17,7 @@ export async function POST(req) {
   try {
     const permCheck = await checkPermission(req, "manage_users");
     if (!permCheck.ok) {
-      return NextResponse.json({ message: permCheck.error }, { status: 403 });
+      return denied(permCheck);
     }
 
     const body = await readBody(req);
@@ -91,12 +91,6 @@ export async function POST(req) {
     );
   } catch (err) {
     console.error("POST /api/users/create error:", err?.code || "ERROR");
-    if (err.code === "ER_DUP_ENTRY") {
-      return NextResponse.json(
-        { message: "A user with that email already exists" },
-        { status: 409 }
-      );
-    }
-    return NextResponse.json({ message: "Server error" }, { status: 500 });
+    return dbFailure(err, "Server error", "A user with that email already exists");
   }
 }

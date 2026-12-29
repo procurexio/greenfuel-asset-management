@@ -1,13 +1,10 @@
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 
 export async function GET(req) {
   const auth = await checkPermission(req, "view_dashboard");
   if (!auth.ok) {
-    return new Response(
-      JSON.stringify({ message: auth.error }),
-      { status: auth.error === "Unauthorized" ? 401 : 403 }
-    );
+    return denied(auth);
   }
 
 
@@ -51,8 +48,9 @@ export async function GET(req) {
         inStockAssets,
         garbageAssets,
         totalSoftware,
-        totalLicenses,
-        usedLicenses,
+        // MySQL returns SUM as text.
+        totalLicenses: Number(totalLicenses),
+        usedLicenses: Number(usedLicenses),
         highUsage,
       }),
       { status: 200 }

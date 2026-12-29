@@ -1,530 +1,95 @@
 // src/app/dashboard/software/page.jsx
-
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
-
-import { motion } from "framer-motion";
-import {
-  Plus,
-  Edit,
-  Eye,
-  Search,
-  Package,
-  ShieldCheck,
-  AlertTriangle,
-  Layers,
-  Trash2
-} from "lucide-react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useState } from "react";
+import { Eye, Monitor, Pencil, Plus, Trash2 } from "lucide-react";
+import { FormButton } from "@/components/FormDialog";
+import { ConfirmDialog } from "@/components/Modal";
+import { useSession } from "@/components/SessionProvider";
+import { useToast } from "@/components/Toast";
+import { Alert, Button, Card, DataTable, Meter, PageHeader, Pagination, SearchInput, Stat, StatRow } from "@/components/ui";
+import { useApi, usePagedList } from "@/hooks/useApi";
+import { api, formatDate, usagePercent } from "@/lib/client";
 
 export default function SoftwarePage() {
-  const router = useRouter();
+  const { can } = useSession();
+  const toast = useToast();
+  const manage = can("manage_software");
+  const list = usePagedList("/api/software");
+  const { data: stats } = useApi(can("view_dashboard") ? "/api/dashboard/stats" : null);
+  const [removing, setRemoving] = useState(null);
 
-  const [rows, setRows] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [fetching, setFetching] = useState(false);
-  const [localSearch, setLocalSearch] = useState("");
-  const [search, setSearch] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(6); // Default 6 for grid layout (e.g. 2x3 or similar)
-  const [userRole, setUserRole] = useState(null);
-  const [stats, setStats] = useState({
-    total: 0,
-    totalLicenses: 0,
-    usedLicenses: 0,
-    highUsage: 0,
-  });
-
-  // Fetch current user details once on mount
-  useEffect(() => {
-    fetch("/api/auth/me", { credentials: "include" })
-      .then((r) => {
-        if (r.status === 401) { window.location.href = "/"; return null; }
-        return r.json();
-      })
-      .then((data) => {
-        if (data) setUserRole(data.role);
-      })
-      .catch(() => {});
-  }, []);
-
-  // Fetch stats from backend
-  const fetchStats = useCallback(async () => {
-    try {
-      const res = await fetch("/api/dashboard/stats", { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        setStats({
-          total: data.totalSoftware || 0,
-          totalLicenses: data.totalLicenses || 0,
-          usedLicenses: data.usedLicenses || 0,
-          highUsage: data.highUsage || 0,
-        });
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchStats();
-  }, [fetchStats]);
-
-  // Debounce search
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(localSearch);
-      setCurrentPage(1);
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [localSearch]);
-
-  // Fetch paginated software
-  useEffect(() => {
-    const fetchSoftware = async () => {
-      setFetching(true);
-      try {
-        const res = await fetch(`/api/software?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(search)}`, { credentials: "include" });
-        if (res.status === 401) { window.location.href = "/"; return; }
-        if (!res.ok) throw new Error("Failed to load software");
-        const result = await res.json();
-        setRows(result.data || []);
-        setTotal(result.total || 0);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-        setFetching(false);
-      }
-    };
-    fetchSoftware();
-  }, [currentPage, itemsPerPage, search]);
-
-
-  const totalPages = Math.ceil(total / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-
-
-  if (loading)
-    return (
-      <div className="flex items-center justify-center py-20">
-        <div className="text-secondary">Loading software…</div>
-      </div>
-    );
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-6"
-    >
-
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-
+  const columns = [
+    {
+      label: "Software",
+      render: (s) => (
+        <div className="min-w-44">
+          <Link href={`/dashboard/software/${s.id}`} className="rounded font-medium hover:text-brand">{s.name}</Link>
+          <p className="text-muted">{[s.vendor, s.version && `v${s.version}`].filter(Boolean).join(", ") || "—"}</p>
+        </div>
+      ),
+    },
+    {
+      label: "License",
+      render: (s) => (
         <div>
-
-          <h2 className="text-3xl font-bold text-primary">
-            Software Inventory
-          </h2>
-
-          <p className="text-secondary text-sm">
-            Manage software licenses, seats, and assignments
-          </p>
-
+          <p className="capitalize">{s.license_type?.toLowerCase() || "—"}</p>
+          {manage && s.license_key && <p className="font-mono text-[13px] break-all text-muted">{s.license_key}</p>}
         </div>
-
-        {userRole === "admin" && (
-          <button
-            onClick={() => router.push("/dashboard/software/new")}
-            className="
-              gradient-accent text-white px-5 py-2.5 rounded-xl
-              flex items-center gap-2 font-medium shadow-md
-              hover:opacity-90 transition
-            "
-          >
-            <Plus size={18}/>
-            Register Software
-          </button>
-        )}
-
-      </div>
-
-
-      {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-
-        <StatCard
-          icon={Layers}
-          label="Total Software"
-          value={stats.total}
-        />
-
-        <StatCard
-          icon={Package}
-          label="Total Licenses"
-          value={stats.totalLicenses}
-        />
-
-        <StatCard
-          icon={ShieldCheck}
-          label="Licenses Used"
-          value={stats.usedLicenses}
-        />
-
-        <StatCard
-          icon={AlertTriangle}
-          label="High Usage"
-          value={stats.highUsage}
-          danger
-        />
-
-      </div>
-
-      {/* Search */}
-      <div className="relative max-w-md">
-
-        <Search
-          size={16}
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary"
-        />
-
-        <input
-          value={localSearch}
-          onChange={(e) => setLocalSearch(e.target.value)}
-          placeholder="Search software..."
-          className="
-            w-full pl-9 pr-3 py-2 rounded-xl
-            surface border-default
-            text-sm text-primary
-            focus:outline-none focus:ring-2 focus:ring-accent-soft
-          "
-        />
-
-      </div>
-
-      {/* Grid */}
-      {rows.length === 0 ? (
-
-        <EmptyState/>
-
-      ) : (
-
-        <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`}>
-
-          {rows.map((s) => {
-
-            const usage = s.seats_total ? Math.round((s.seats_used / s.seats_total) * 100) : 0;
-
-
-            const isHigh = usage >= 80;
-
-            return (
-
-              <motion.div
-                key={s.id}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="
-                  surface border-default rounded-2xl p-5
-                  shadow-lg hover:shadow-xl transition
-                "
-              >
-                {/* Header */}
-                <div className="flex justify-between items-start">
-                  <div className="space-y-1">
-                    <h3 className="font-semibold text-primary text-lg">
-                      {s.name}
-                    </h3>
-                    <div className="text-xs text-secondary">
-                      Vendor: {s.vendor || "-"}
-                    </div>
-                    <div className="text-xs text-secondary">
-                      Version: {s.version || "-"}
-                    </div>
-                    <div className="text-xs text-secondary">
-                      License Type: {s.license_type}
-                    </div>
-                  </div>
-
-                  <LicenseBadge usage={
-                    s.seats_total
-                      ? Math.round((s.seats_used / s.seats_total) * 100)
-                      : 0
-                  }/>
-                </div>
-
-                {/* License Key */}
-                <div className="mt-3 text-xs text-secondary break-all">
-                  License Key: {s.license_key || "-"}
-                </div>
-
-                {/* Dates */}
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-secondary">
-                  <div>
-                    Purchase: {s.purchase_date
-                      ? new Date(s.purchase_date).toLocaleDateString()
-                      : "-"
-                    }
-                  </div>
-
-                  <div>
-                    Expiry: {s.expiry_date
-                      ? new Date(s.expiry_date).toLocaleDateString()
-                      : "-"
-                    }
-                  </div>
-                </div>
-
-                {/* Seats usage */}
-                <div className="mt-4">
-                  {(() => {
-                    const usage = s.seats_total
-                      ? Math.round((s.seats_used / s.seats_total) * 100)
-                      : 0;
-                    const isHigh = usage >= 80;
-                    return (
-                      <>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span>
-                            {s.seats_used}/{s.seats_total} used
-                          </span>
-                          <span className={
-                            isHigh
-                              ? "text-danger"
-                              : "text-secondary"
-                          }>
-                            {usage}%
-                          </span>
-                        </div>
-                        <div className="w-full h-2 surface-muted rounded-full">
-                          <div
-                            className={`h-2 rounded-full ${
-                              isHigh
-                                ? "bg-red-500"
-                                : "bg-[var(--accent)]"
-                            }`}
-                            style={{ width: `${usage}%` }}
-                          />
-                        </div>
-                      </>
-                    );
-                  })()}
-                </div>
-
-                {/* Created date */}
-                <div className="mt-3 text-xs text-secondary">
-                  Created: {new Date(s.created_at).toLocaleDateString()}
-                </div>
-
-                {/* Actions */}
-                <div className="flex justify-between items-center mt-5">
-                  <div className="flex gap-2">
-                    <ActionButton
-                      icon={Eye}
-                      onClick={() =>
-                        router.push(`/dashboard/software/${s.id}`)
-                      }
-                    />
-                    {userRole === "admin" && (
-                      <>
-                        <ActionButton
-                          icon={Edit}
-                          onClick={() =>
-                            router.push(`/dashboard/software/${s.id}?mode=edit`)
-                          }
-                        />
-                        <ActionButton
-                          icon={Trash2}
-                          danger
-                          onClick={async () => {
-                            if (!confirm("Delete this software?"))
-                              return;
-
-                            const res = await fetch(
-                              `/api/software/${s.id}`,
-                              {
-                                method: "DELETE",
-                                credentials: "include",
-                              }
-                            );
-                            if (res.ok)
-                              setRows(prev =>
-                                prev.filter(r => r.id !== s.id)
-                              );
-                            else
-                              alert("Delete failed");
-                          }}
-                        />
-                      </>
-                    )}
-
-                  </div>
-
-                  {/* Installed assets */}
-                  <button
-                    onClick={() =>
-                      router.push(
-                        `/dashboard/software/${s.id}/assets`
-                      )
-                    }
-                    className="
-                      flex items-center gap-2
-                      text-xs px-3 py-1.5
-                      rounded-lg border border-default
-                      surface hover:surface-muted
-                      transition
-                    "
-                  >
-                    <Layers size={14}/>
-                    Assets
-                    {s.seats_used > 0 && (
-                      <span className="
-                        accent-bg accent
-                        px-2 py-0.5 rounded-md text-xs
-                      ">
-                        {s.seats_used}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </motion.div>
-            );
-          })}
-          {itemsPerPage - rows.length > 0 && Array.from({ length: itemsPerPage - rows.length }).map((_, idx) => (
-            <div key={`empty-${idx}`} className="border border-transparent h-[270px]" />
-          ))}
+      ),
+    },
+    {
+      label: "Seats",
+      render: (s) => (
+        <div className="w-36">
+          <p className="mb-1.5 flex justify-between tabular-nums">{s.seats_used} of {s.seats_total}<span className="text-muted">{usagePercent(s)}%</span></p>
+          <Meter percent={usagePercent(s)} label={`${s.name} seats used`} />
         </div>
+      ),
+    },
+    { label: "Purchased", render: (s) => formatDate(s.purchase_date), className: "whitespace-nowrap text-muted" },
+    { label: "Expires", render: (s) => formatDate(s.expiry_date), className: "whitespace-nowrap text-muted" },
+    {
+      label: "Actions",
+      render: (s) => (
+        <div className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" icon={Eye} href={`/dashboard/software/${s.id}`}>View</Button>
+          <Button size="sm" variant="ghost" icon={Monitor} href={`/dashboard/software/${s.id}/assets`}>Assets</Button>
+          {manage && <Button size="sm" variant="ghost" icon={Pencil} href={`/dashboard/software/${s.id}?mode=edit`}>Edit</Button>}
+          {manage && <Button size="sm" variant="dangerGhost" icon={Trash2} onClick={() => setRemoving(s)}>Delete</Button>}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <PageHeader title="Software inventory" description="Licenses, seats and where they are used.">
+        <SearchInput label="Search software" value={list.input} onChange={list.setInput} />
+        <FormButton href="/dashboard/software/new" variant="primary" icon={Plus}>Register software</FormButton>
+      </PageHeader>
+      {stats && (
+        <StatRow>
+          <Stat label="Products" value={stats.totalSoftware} />
+          <Stat label="Total seats" value={stats.totalLicenses} />
+          <Stat label="Seats used" value={stats.usedLicenses} />
+          <Stat label="Above 80% used" value={stats.highUsage} />
+        </StatRow>
       )}
-
-      {/* Pagination Footer */}
-      {total > 0 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-sm pt-4 border-t border-default">
-          <div className="flex items-center gap-2 text-secondary">
-            <span>Show</span>
-            <select
-              value={itemsPerPage}
-              onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
-              className="px-2 py-1 rounded-lg surface border border-default text-primary text-sm"
-            >
-              {[3, 6, 12, 24].map(v => <option key={v} value={v}>{v}</option>)}
-            </select>
-            <span>• {startIndex + 1}-{Math.min(startIndex + itemsPerPage, total)} of {total}</span>
-          </div>
-
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
-              >
-                Prev
-              </button>
-              <span className="text-secondary px-2">Page {currentPage} of {totalPages}</span>
-              <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                className="px-3 py-1.5 rounded-lg surface border border-default text-secondary hover:surface-muted disabled:opacity-40 transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </motion.div>
+      <Card flush>
+        <DataTable list={list} columns={columns} empty="No software registered" emptyHint={manage ? "Register software to start tracking licenses." : undefined} />
+        <Pagination list={list} />
+      </Card>
+      <ConfirmDialog open={Boolean(removing)} onClose={() => setRemoving(null)} title="Delete software" confirmLabel="Delete" busyLabel="Deleting…" danger icon={Trash2}
+        onConfirm={async () => {
+          await api(`/api/software/${removing.id}`, { method: "DELETE" });
+          toast.success(`${removing.name} deleted`);
+          setRemoving(null);
+        }}>
+        <p>Delete {removing?.name} from the inventory?</p>
+        {removing?.seats_used > 0 && <Alert tone="warning">It is still assigned to {removing.seats_used} {removing.seats_used === 1 ? "asset" : "assets"}.</Alert>}
+      </ConfirmDialog>
+    </>
   );
-}
-
-
-/* Components */
-
-function StatCard({ icon: Icon, label, value, danger }) {
-
-  return (
-
-    <div className="surface border-default rounded-xl p-4 flex items-center gap-3">
-
-      <div className={`p-2 rounded-lg ${
-        danger ? "bg-red-500/10 text-danger" : "accent-bg accent"
-      }`}>
-        <Icon size={18}/>
-      </div>
-
-      <div>
-
-        <div className="text-sm text-secondary">
-          {label}
-        </div>
-
-        <div className="text-xl font-semibold text-primary">
-          {value}
-        </div>
-
-      </div>
-
-    </div>
-
-  );
-
-}
-
-function LicenseBadge({ usage }) {
-
-  const color =
-    usage >= 90
-      ? "bg-red-500 text-white"
-      : usage >= 70
-      ? "bg-yellow-500 text-white"
-      : "accent-bg accent";
-
-  return (
-
-    <span className={`text-xs px-2 py-1 rounded-md ${color}`}>
-      {usage}%
-    </span>
-
-  );
-
-}
-
-function ActionButton({ icon: Icon, onClick, danger }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`
-        surface border-default rounded-lg p-2
-        hover:surface-muted transition
-        ${danger ? "text-danger hover:bg-red-500/10" : ""}
-      `}
-    >
-      <Icon size={16}/>
-    </button>
-
-  );
-}
-
-function EmptyState() {
-
-  return (
-
-    <div className="surface border-default rounded-xl p-10 text-center">
-
-      <Layers size={40} className="mx-auto mb-3 text-secondary"/>
-
-      <div className="text-primary font-medium">
-        No software registered
-      </div>
-
-      <div className="text-secondary text-sm mt-1">
-        Register software to begin managing licenses
-      </div>
-
-    </div>
-
-  );
-
 }

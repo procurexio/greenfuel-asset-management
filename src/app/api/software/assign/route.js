@@ -1,6 +1,6 @@
 import { readBody, invalid } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
 
@@ -9,9 +9,7 @@ export async function POST(req) {
   const auth = await checkPermission(req, "manage_software");
 
   if (!auth.ok)
-    return new Response(JSON.stringify({
-      message: auth.error
-    }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
 
 
   const body = await readBody(req);
@@ -64,6 +62,12 @@ export async function POST(req) {
 
     }
 
+    const [[asset]] = await conn.query("SELECT asset_code FROM assets WHERE id = ?", [asset_id]);
+    if (!asset) {
+      await conn.rollback();
+      return Response.json({ message: "Asset not found" }, { status: 404 });
+    }
+
     /* Assign */
     const [result] = await conn.query(
       `
@@ -88,6 +92,8 @@ export async function POST(req) {
       eventType: "SOFTWARE_ASSIGNED",
 
       assetId: asset_id,
+
+      assetCode: asset.asset_code,
 
       description: `${software.name} assigned`,
 

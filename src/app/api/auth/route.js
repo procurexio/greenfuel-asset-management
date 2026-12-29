@@ -7,6 +7,8 @@ import bcrypt from "bcryptjs";
 
 import { NextResponse } from "next/server";
 
+const DUMMY_HASH = "$2b$12$7whwT/mb133N.c8jwvzeXuZ4TaIq6DD7KYnGcPWvgUNQrcOoOS6YG";
+
 export async function POST(req) {
   try {
     const body = await readBody(req);
@@ -34,7 +36,9 @@ export async function POST(req) {
     );
 
     const user = userRows[0];
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    // Always do the same work, so response time does not reveal which emails exist.
+    const matches = await bcrypt.compare(password, user?.passwordHash || DUMMY_HASH);
+    if (!user || !matches) {
       return NextResponse.json(
         { message: "Invalid email or password" },
         { status: 401 }

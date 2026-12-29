@@ -20,14 +20,25 @@ export function signSession(user) {
 }
 
 const unauthorized = { ok: false, error: "Unauthorized" };
+const unavailable = { ok: false, error: "Service temporarily unavailable" };
+
+export function denied(auth) {
+  const status = auth.error === unauthorized.error ? 401 : auth.error === unavailable.error ? 503 : 403;
+  return Response.json({ message: auth.error }, { status });
+}
 
 export async function verifyAuth(req, { allowPending = false, permission = null } = {}) {
+  let claims;
   try {
     const token = req.cookies.get("token")?.value;
     if (!token) return unauthorized;
-    const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+    claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
     if (!claims.binding || !claims.exp || !Number.isSafeInteger(claims.id)) return unauthorized;
+  } catch {
+    return unauthorized;
+  }
 
+  try {
     const [[record]] = await pool.execute(
       `SELECT u.id, u.email, u.passwordHash, u.must_change_password, r.name AS role,
         EXISTS (SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
@@ -41,8 +52,10 @@ export async function verifyAuth(req, { allowPending = false, permission = null 
       return { ok: false, error: "Insufficient permissions" };
     const { id, email, role, must_change_password } = record;
     return { ok: true, user: { id, email, role, must_change_password: Boolean(must_change_password) } };
-  } catch {
-    return unauthorized;
+  } catch (err) {
+    // A database outage must not look like an expired session.
+    console.error("Session lookup failed", err?.code || "ERROR");
+    return unavailable;
   }
 }
 

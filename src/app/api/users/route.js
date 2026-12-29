@@ -1,10 +1,10 @@
 // app/api/users/route.js
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 
 export async function GET(req) {
   const auth = await checkPermission(req, "manage_transfers");
-  if (!auth.ok) return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+  if (!auth.ok) return denied(auth);
 
   try {
     const [rows] = await pool.query(`

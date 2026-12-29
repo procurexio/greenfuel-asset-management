@@ -1,6 +1,6 @@
-import { readBody, invalid, validPage } from "@/lib/security.mjs";
+import { readBody, invalid, validPage, blank, dbFailure } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
 /* ============================
@@ -9,7 +9,7 @@ import { logHistory } from "@/lib/history";
 export async function GET(req) {
   const auth = await checkPermission(req, "view_issues");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
   try {
@@ -125,20 +125,23 @@ export async function GET(req) {
 export async function POST(req) {
   const auth = await checkPermission(req, "manage_issues");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
 
   const body = await readBody(req);
   if (!body) return invalid();
   const data = body;
+  if ([data.asset_code, data.employee_name, data.emp_code].some(blank)) {
+    return Response.json({ message: "Asset, employee name and employee code are required" }, { status: 400 });
+  }
 
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
 
     const [[asset]] = await conn.query(
-      `SELECT status FROM assets WHERE asset_code = ? FOR UPDATE`,
+      `SELECT status, make, model, serial_no FROM assets WHERE asset_code = ? FOR UPDATE`,
       [data.asset_code]
     );
 
@@ -194,8 +197,8 @@ export async function POST(req) {
 
         data.asset_type,
         data.asset_code,
-        data.make_model,
-        data.serial_no,
+        [asset.make, asset.model].filter(Boolean).join(" "),
+        asset.serial_no,
         data.ip_address,
 
         data.os_software,
@@ -242,10 +245,7 @@ export async function POST(req) {
   } catch (err) {
     await conn.rollback();
     console.error("POST /api/issues error:", err?.code || "ERROR");
-    return new Response(
-      JSON.stringify({ message: "Failed to create issue" }),
-      { status: 500 }
-    );
+    return dbFailure(err, "Failed to create issue");
   } finally {
     conn.release();
   }

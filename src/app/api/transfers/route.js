@@ -1,6 +1,6 @@
-import { readBody, invalid, validPage } from "@/lib/security.mjs";
+import { readBody, invalid, validPage, dbFailure } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
 /* ============================
@@ -9,7 +9,7 @@ import { logHistory } from "@/lib/history";
 export async function GET(req) {
   const auth = await checkPermission(req, "view_transfers");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
   try {
@@ -101,7 +101,7 @@ export async function GET(req) {
 export async function POST(req) {
   const auth = await checkPermission(req, "manage_transfers");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
 
@@ -129,7 +129,7 @@ export async function POST(req) {
     }
 
     const [owners] = await conn.execute(
-      "SELECT emp_code FROM issues WHERE asset_code = ? FOR UPDATE", [data.asset_code]
+      "SELECT emp_code, employee_name FROM issues WHERE asset_code = ? FOR UPDATE", [data.asset_code]
     );
     const [[recipient]] = await conn.execute(
       "SELECT emp_code, employee_name, department, division, location, designation, phone, email FROM issues WHERE emp_code = ? ORDER BY id DESC LIMIT 1",
@@ -144,9 +144,10 @@ export async function POST(req) {
 
     await conn.query(
       `INSERT INTO transfers
-       (from_emp_code, to_emp_code, asset_code, transfer_date, status)
-       VALUES (?, ?, ?, CURDATE(), 'COMPLETED')`,
-      [data.from_emp_code, data.to_emp_code, data.asset_code]
+       (from_emp_code, from_emp_name, to_emp_code, to_emp_name, asset_code, transfer_date, reason, status)
+       VALUES (?, ?, ?, ?, ?, CURDATE(), ?, 'COMPLETED')`,
+      [data.from_emp_code, owners[0].employee_name, recipient.emp_code, recipient.employee_name,
+        data.asset_code, data.reason || null]
     );
 
     /* 3️⃣ Update issue ownership */
@@ -179,10 +180,7 @@ export async function POST(req) {
   } catch (err) {
     await conn.rollback();
     console.error("POST /api/transfers error:", err?.code || "ERROR");
-    return new Response(
-      JSON.stringify({ message: "Failed to transfer asset" }),
-      { status: 500 }
-    );
+    return dbFailure(err, "Failed to transfer asset");
   } finally {
     conn.release();
   }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { randomBytes } from "node:crypto";
-import { readBody, csvCell, throttle, validPage } from "../src/lib/security.mjs";
+import { readBody, csvCell, throttle, validPage, dateOnly, routeId } from "../src/lib/security.mjs";
 
 // Resolve the same aliases as Next, with a strictly in-memory database.
 registerHooks({
@@ -159,4 +159,31 @@ test("assignment locks software before checking seats and rolls back at capacity
   });
   assert.equal((await POST(post({ software_id: 1, asset_id: 2 }))).status, 409);
   assert.deepEqual(events, ["lock", "lookup", "rollback"]);
+});
+
+test("pages and edit links open only for roles that hold the permission", async () => {
+  const { canOpen } = await import("../src/lib/access.js");
+  const view = ["view_dashboard", "view_assets", "view_issues", "view_reports", "view_software", "view_history"];
+  const as = (list) => (permission) => list.includes(permission);
+  const employee = as(view);
+  const manager = as([...view, "manage_assets", "manage_issues", "manage_transfers", "view_transfers"]);
+
+  for (const path of ["/dashboard", "/dashboard/assets", "/dashboard/assets/5", "/dashboard/issues/5", "/dashboard/change-password"]) {
+    assert.equal(canOpen(employee, path), true, path);
+  }
+  for (const path of ["assets/new", "assets/new/", "assets/return", "garbage", "issues/new", "transfer/new", "transfer/history", "software/new", "users", "unlisted"]) {
+    assert.equal(canOpen(employee, "/dashboard/" + path), false, path);
+  }
+  for (const path of ["assets/5", "issues/5", "software/5"]) assert.equal(canOpen(employee, "/dashboard/" + path, true), false, path);
+  assert.equal(canOpen(manager, "/dashboard/assets/5", true), true);
+  assert.equal(canOpen(manager, "/dashboard/issues/new"), true);
+  for (const path of ["software/new", "users"]) assert.equal(canOpen(manager, "/dashboard/" + path), false, path);
+});
+
+test("record ids and dates are validated before they reach the database", async () => {
+  const id = (value) => routeId({ params: Promise.resolve({ id: value }) });
+  assert.equal(await id("42"), 42);
+  for (const value of ["42abc", "0", "-1", "1 OR 1=1", ""]) assert.ok(!(await id(value)), value);
+  assert.equal(dateOnly("2026-05-10"), "2026-05-10");
+  assert.equal(dateOnly("2026-02-31"), undefined);
 });

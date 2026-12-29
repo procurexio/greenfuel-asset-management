@@ -1,76 +1,86 @@
+// src/app/dashboard/layout.jsx
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
-import { motion } from "framer-motion";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { Menu, PanelLeft } from "lucide-react";
+import AccessGate from "@/components/AccessGate";
+import FormDialogProvider from "@/components/FormDialog";
+import SessionProvider, { useSession } from "@/components/SessionProvider";
 import Sidebar from "@/components/Sidebar";
 import ThemeToggle from "@/components/ThemeToggle";
-import AuthGuard from "@/components/AuthGuard";
+import ToastProvider from "@/components/Toast";
+import { Loading } from "@/components/ui";
 
-export default function DashboardLayout({ children }) {
-  const router = useRouter();
+const COLLAPSED_KEY = "gf_sidebar_collapsed";
+const iconButton = "size-9 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink";
+
+function Shell({ children }) {
   const pathname = usePathname();
-  const [userName, setUserName] = useState("");
+  const { user } = useSession();
+  const [collapsed, setCollapsed] = useState(false);
+  const drawer = useRef(null);
 
-  useEffect(() => {
-    // Enforce password change for first-time logins
-    if (pathname === "/dashboard/change-password") return;
+  useEffect(() => setCollapsed(localStorage.getItem(COLLAPSED_KEY) === "1"), []);
+  useEffect(() => drawer.current?.close(), [pathname]);
 
-    fetch("/api/auth/me", { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.must_change_password) {
-          router.replace("/dashboard/change-password");
-        }
-        if (data?.first_name || data?.email) {
-          setUserName(data.first_name || data.email?.split("@")[0] || "");
-        }
-      })
-      .catch(() => {});
-  }, [pathname, router]);
-
-  // Get page title from pathname
-  const getPageTitle = () => {
-    const segments = pathname.replace("/dashboard", "").split("/").filter(Boolean);
-    if (segments.length === 0) return "Overview";
-    return segments[0].charAt(0).toUpperCase() + segments[0].slice(1).replace(/-/g, " ");
+  const toggleCollapsed = () => {
+    localStorage.setItem(COLLAPSED_KEY, collapsed ? "0" : "1");
+    setCollapsed(!collapsed);
   };
+  const name = user && ([user.first_name, user.last_name].filter(Boolean).join(" ") || user.email);
 
   return (
-    <AuthGuard>
-      <div className="flex min-h-screen">
-        <Sidebar />
+    <div className="flex min-h-screen">
+      <aside className={`sticky top-0 hidden h-screen shrink-0 border-r border-line transition-[width] lg:block ${collapsed ? "w-17" : "w-62"}`}>
+        <Sidebar collapsed={collapsed} />
+      </aside>
 
-        <main className="flex-1 flex flex-col overflow-hidden">
-          {/* Top Bar */}
-          <header className="h-14 flex items-center justify-between px-6 surface border-b border-default">
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-secondary">
-                {getPageTitle()}
+      <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === drawer.current && drawer.current.close()}
+        className="m-0 h-dvh max-h-none w-72 border-r border-line p-0 text-ink lg:hidden">
+        <Sidebar onNavigate={() => drawer.current.close()} />
+      </dialog>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
+          <button type="button" onClick={() => drawer.current.showModal()} aria-label="Open menu" className={`${iconButton} flex lg:hidden`}>
+            <Menu size={20} />
+          </button>
+          <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} aria-label="Toggle sidebar" className={`${iconButton} hidden lg:flex`}>
+            <PanelLeft size={18} />
+          </button>
+          <div className="flex-1" />
+          <ThemeToggle />
+          {user && (
+            <div className="flex items-center gap-3 border-l border-line pl-4">
+              <div className="hidden text-right leading-tight sm:block">
+                <p className="text-sm font-medium">{name}</p>
+                <p className="text-xs text-muted capitalize">{user.role}</p>
+              </div>
+              <span aria-hidden className="flex size-9 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand uppercase">
+                {name[0]}
               </span>
             </div>
-
-            <div className="flex items-center gap-3">
-              {userName && (
-                <span className="text-sm text-secondary hidden sm:inline">
-                  Hi, <span className="text-primary font-medium">{userName}</span>
-                </span>
-              )}
-              <ThemeToggle />
-            </div>
-          </header>
-
-          {/* Page Content */}
-          <motion.div
-            className="flex-1 p-6 overflow-y-auto"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-          >
-            {children}
-          </motion.div>
+          )}
+        </header>
+        <main className="mx-auto w-full max-w-[1480px] flex-1 px-4 pt-6 sm:px-6 lg:px-8">
+          <Suspense fallback={<Loading />}>
+            <AccessGate><div className="space-y-6 pb-6">{children}</div></AccessGate>
+          </Suspense>
         </main>
       </div>
-    </AuthGuard>
+    </div>
+  );
+}
+
+export default function DashboardLayout({ children }) {
+  return (
+    <SessionProvider>
+      <ToastProvider>
+        <FormDialogProvider>
+          <Shell>{children}</Shell>
+        </FormDialogProvider>
+      </ToastProvider>
+    </SessionProvider>
   );
 }

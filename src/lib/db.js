@@ -7,6 +7,8 @@ const pool = mysql.createPool({
   user: process.env.MYSQL_USER,
   password: process.env.MYSQL_PASSWORD,
   database: process.env.MYSQL_DATABASE,
+  // Calendar dates have no timezone. Returning them as strings stops them shifting by a day.
+  dateStrings: ["DATE"],
 });
 
 export default pool;

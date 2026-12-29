@@ -1,15 +1,17 @@
-import { readBody, invalid } from "@/lib/security.mjs";
+import { readBody, invalid, routeId, dbFailure } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
-export async function POST(req, { params }) {
+export async function POST(req, context) {
   const auth = await checkPermission(req, "manage_assets");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
 
+  const id = await routeId(context);
+  if (!id) return invalid();
   const body = await readBody(req);
   if (!body) return invalid();
   const { reason } = body;
@@ -20,7 +22,7 @@ export async function POST(req, { params }) {
 
     const [[asset]] = await conn.query(
       `SELECT asset_code, status FROM assets WHERE id = ? FOR UPDATE`,
-      [params.id]
+      [id]
     );
 
     if (!asset) {
@@ -38,7 +40,7 @@ export async function POST(req, { params }) {
 
     await conn.query(
       `UPDATE assets SET status = 'GARBAGE' WHERE id = ?`,
-      [params.id]
+      [id]
     );
 
     await conn.query(
@@ -63,10 +65,7 @@ export async function POST(req, { params }) {
   } catch (err) {
     await conn.rollback();
     console.error("assets/[id]/garbage operation failed", err?.code || "ERROR");
-    return new Response(
-      JSON.stringify({ message: "Failed to mark garbage" }),
-      { status: 500 }
-    );
+    return dbFailure(err, "Failed to mark garbage");
   } finally {
     conn.release();
   }

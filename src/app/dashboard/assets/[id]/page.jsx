@@ -1,247 +1,141 @@
 // src/app/dashboard/assets/[id]/page.jsx
-
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter, useParams, useSearchParams } from "next/navigation";
-import {
-  ArrowLeft, Edit, Save, UserPlus, ArrowRightLeft, RotateCcw, Trash2, Settings, Plus, X
-} from "lucide-react";
+import { useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Pencil, Plus, X } from "lucide-react";
+import EventList from "@/components/EventList";
+import FormFields from "@/components/FormFields";
+import { ASSET_SECTIONS } from "@/components/forms/AssetForm";
+import { ConfirmDialog } from "@/components/Modal";
+import SearchSelect from "@/components/SearchSelect";
+import { useSession } from "@/components/SessionProvider";
+import { useToast } from "@/components/Toast";
+import { AssetTag, Button, Card, Detail, DetailGrid, EmptyState, ErrorState, FormSection, FormShell, Loading, PageHeader, StatusBadge } from "@/components/ui";
+import { useApi } from "@/hooks/useApi";
+import { useSubmit } from "@/hooks/useSubmit";
+import { api, dateInput, formatDate, formatMoney } from "@/lib/client";
+
+const DATES = ["invoice_date", "warranty_start", "warranty_end"];
+
+// Older records may miss details, so editing only insists on what the API requires.
+const EDIT_SECTIONS = ASSET_SECTIONS.map(([title, fields]) => [
+  title, fields.map((f) => ({ ...f, required: ["asset_code", "serial_no"].includes(f.name) })),
+]);
+
+function EditAsset({ asset, onDone }) {
+  const [form, setForm] = useState({ ...asset, ...Object.fromEntries(DATES.map((d) => [d, dateInput(asset[d])])) });
+  const { submit, busy, error } = useSubmit(() => api(`/api/assets/${asset.id}`, { method: "PUT", body: form }), { success: `${form.asset_code} updated`, onDone });
+  return (
+    <Card flush>
+      <FormShell onSubmit={submit} onCancel={onDone} error={error} busy={busy} submitLabel="Save changes">
+        {EDIT_SECTIONS.map(([title, fields]) => (
+          <FormSection key={title} title={title}>
+            <FormFields fields={fields} values={form} onChange={(name, value) => setForm((f) => ({ ...f, [name]: value }))} />
+          </FormSection>
+        ))}
+      </FormShell>
+    </Card>
+  );
+}
+
+function InstalledSoftware({ id }) {
+  const { can } = useSession();
+  const toast = useToast();
+  const manage = can("manage_software");
+  const assigned = useApi(`/api/software/asset/${id}`);
+  const available = useApi(manage ? `/api/software?available=true&asset_id=${id}` : null);
+  const [choice, setChoice] = useState("");
+  const [removing, setRemoving] = useState(null);
+
+  const { submit, busy, error } = useSubmit(
+    () => api("/api/software/assign", { method: "POST", body: { software_id: choice, asset_id: id } }),
+    { success: "Software assigned", onDone: () => setChoice("") }
+  );
+
+  return (
+    <Card title="Installed software" flush>
+      {manage && (
+        <div className="border-b border-line px-5 py-4">
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <SearchSelect label="Assign software" value={choice} onChange={setChoice} disabled={!available.data} placeholder="Search available licenses"
+                options={(available.data ?? []).map((s) => ({ value: s.id, label: [`${s.name} ${s.version ?? ""}`.trim(), s.vendor, s.license_key && `key ending ${s.license_key.slice(-4)}`].filter(Boolean).join(" · ") }))} />
+            </div>
+            <Button variant="primary" icon={Plus} disabled={!choice} busy={busy} onClick={submit}>Assign</Button>
+          </div>
+          {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+        </div>
+      )}
+      {assigned.error ? <ErrorState error={assigned.error} onRetry={assigned.reload} /> : !assigned.data ? <Loading />
+        : !assigned.data.length ? <EmptyState title="No software assigned" /> : (
+          <ul>
+            {assigned.data.map((s) => (
+              <li key={s.assignment_id} className="flex items-center justify-between gap-3 border-b border-line px-5 py-3 last:border-0">
+                <div className="min-w-0 text-sm">
+                  <p className="font-medium">{s.name} {s.version}</p>
+                  <p className="text-muted">{[s.vendor, s.license_type?.toLowerCase()].filter(Boolean).join(", ")}</p>
+                </div>
+                {manage && <Button size="sm" variant="dangerGhost" icon={X} onClick={() => setRemoving(s)}>Remove</Button>}
+              </li>
+            ))}
+          </ul>
+        )}
+      <ConfirmDialog open={Boolean(removing)} onClose={() => setRemoving(null)} title="Remove software" confirmLabel="Remove" busyLabel="Removing…" danger
+        onConfirm={async () => {
+          await api(`/api/software/assign/${removing.assignment_id}`, { method: "DELETE" });
+          toast.success(`${removing.name} removed`);
+          setRemoving(null);
+        }}>
+        <p>Remove {removing?.name} from this asset? Its license seat becomes available again.</p>
+      </ConfirmDialog>
+    </Card>
+  );
+}
 
 export default function AssetDetailPage() {
   const router = useRouter();
   const { id } = useParams();
-  const search = useSearchParams();
-  const isEdit = search.get("mode") === "edit";
+  const { can } = useSession();
+  const editing = useSearchParams().get("mode") === "edit";
+  const { data: asset, error, reload } = useApi(`/api/assets/${id}`);
+  const history = useApi(`/api/assets/${id}/history`);
 
-  const [form, setForm] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [history, setHistory] = useState([]);
-  const [userRole, setUserRole] = useState(null);
-
-  const [softwareList, setSoftwareList] = useState([]);
-  const [assignedSoftware, setAssignedSoftware] = useState([]);
-  const [selectedSoftware, setSelectedSoftware] = useState("");
-
-  useEffect(() => {
-    const fetchAll = async () => {
-      try {
-        const [assetRes, historyRes, softwareRes, assignedRes, meRes] = await Promise.all([
-          fetch(`/api/assets/${id}`, { credentials: "include" }),
-          fetch(`/api/assets/${id}/history`, { credentials: "include" }),
-          fetch(`/api/software?available=true&asset_id=${id}`, { credentials: "include" }),
-          fetch(`/api/software/asset/${id}`, { credentials: "include" }),
-          fetch("/api/auth/me", { credentials: "include" }),
-        ]);
-
-        if (assetRes.status === 401 || historyRes.status === 401 || meRes.status === 401) {
-          window.location.href = "/"; return;
-        }
-
-        setForm(await assetRes.json());
-        const historyData = await historyRes.json();
-        setHistory(historyData.timeline || []);
-        setSoftwareList(await softwareRes.json() || []);
-        setAssignedSoftware(await assignedRes.json() || []);
-        const meData = await meRes.json();
-        setUserRole(meData.role);
-
-        // Redirect if trying to edit without permission
-        const isAdminOrManager = meData.role === "admin" || meData.role === "manager";
-        if (isEdit && !isAdminOrManager) {
-          router.replace(`/dashboard/assets/${id}?mode=view`);
-        }
-      } catch (err) { console.error(err); }
-      finally { setLoading(false); }
-    };
-    fetchAll();
-  }, [id, isEdit, router]);
-
-
-  const onChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
-
-  const onSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/assets/${id}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        credentials: "include", body: JSON.stringify(form),
-      });
-      if (res.status === 401) { window.location.href = "/"; return; }
-      setSaving(false);
-      if (res.ok) { setMsg("Asset updated successfully"); router.replace(`/dashboard/assets/${id}?mode=view`); }
-      else setMsg("Failed to update asset");
-    } catch { setMsg("Failed to update asset"); setSaving(false); }
-  };
-
-  const assignSoftware = async () => {
-    if (!selectedSoftware) return;
-    const res = await fetch("/api/software/assign", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      credentials: "include", body: JSON.stringify({ software_id: selectedSoftware, asset_id: id }),
-    });
-    if (res.ok) {
-      const updated = await fetch(`/api/software/asset/${id}`, { credentials: "include" });
-      setAssignedSoftware(await updated.json());
-      setSelectedSoftware("");
-    } else alert("Failed to assign software");
-  };
-
-  const removeSoftware = async (assignmentId) => {
-    const res = await fetch(`/api/software/assign/${assignmentId}`, { method: "DELETE", credentials: "include" });
-    if (res.ok) setAssignedSoftware(prev => prev.filter(s => s.assignment_id !== assignmentId));
-    else alert("Failed to remove software");
-  };
-
-  if (loading) return (
-    <div className="flex items-center justify-center py-20">
-      <div className="w-10 h-10 border-3 border-[color:var(--accent)]/30 border-t-[color:var(--accent)] rounded-full animate-spin" />
-    </div>
-  );
-
-  const getEventMeta = (h) => {
-    const map = {
-      ISSUED: { icon: <UserPlus size={13} className="text-blue-500" />, text: `Issued to ${h.employee_name} (${h.emp_code})` },
-      TRANSFER: { icon: <ArrowRightLeft size={13} className="text-yellow-500" />, text: `Transferred from ${h.from_emp_code} to ${h.to_emp_code}` },
-      RETURNED: { icon: <RotateCcw size={13} className="text-secondary" />, text: "Returned to Inventory" },
-      GARBAGE: { icon: <Trash2 size={13} className="text-red-500" />, text: "Marked as Garbage" },
-    };
-    return map[h.event_type] || { icon: <Settings size={13} className="accent" />, text: h.description || "System update" };
-  };
-
-  const fields = [
-    ["asset_code", "Asset Code"], ["make", "Make"], ["model", "Model"],
-    ["serial_no", "Serial No"], ["po_no", "PO No"], ["invoice_no", "Invoice No"],
-    ["invoice_date", "Invoice Date", "date"], ["amount", "Amount", "number"],
-    ["vendor", "Vendor"], ["warranty_years", "Warranty (Years)", "number"],
-    ["warranty_start", "Warranty Start", "date"], ["warranty_end", "Warranty End", "date"],
-  ];
+  if (error) return <Card><ErrorState error={error} onRetry={reload} /></Card>;
+  if (!asset) return <Loading />;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold text-primary">Asset {isEdit ? "Edit" : "Details"}</h2>
-          <span className="inline-block mt-1 px-2.5 py-0.5 text-xs rounded-md accent-bg accent font-medium">
-            {form?.asset_code}
-          </span>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={() => router.push("/dashboard/assets")} className="px-3 py-2 rounded-lg surface border border-default flex items-center gap-2 text-sm text-secondary hover:surface-muted transition-colors">
-            <ArrowLeft size={15} /> Back
-          </button>
-          {!isEdit && (userRole === "admin" || userRole === "manager") && (
-            <button onClick={() => router.push(`/dashboard/assets/${id}?mode=edit`)} className="px-3 py-2 rounded-lg gradient-accent text-white text-sm font-medium flex items-center gap-2 hover:opacity-90 transition-opacity">
-              <Edit size={15} /> Edit
-            </button>
-          )}
+    <>
+      <PageHeader back={{ href: "/dashboard/assets", label: "Asset inventory" }}
+        title={<>{[asset.make, asset.model].filter(Boolean).join(" ") || "Asset"} <StatusBadge status={asset.status} /></>}
+        description={<AssetTag>{asset.asset_code}</AssetTag>}>
+        {!editing && can("manage_assets") && <Button variant="primary" icon={Pencil} href={`/dashboard/assets/${id}?mode=edit`}>Edit</Button>}
+      </PageHeader>
 
-        </div>
-      </div>
-
-      {/* Detail Form */}
-      <form onSubmit={onSubmit} className="surface border border-default rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
-        {fields.map(([name, label, type = "text"]) => (
-          <div key={name} className="space-y-1">
-            <label className="text-xs font-medium text-secondary">{label}</label>
-            <input
-              type={type} name={name} disabled={!isEdit}
-              value={form?.[name] || ""} onChange={onChange}
-              className={`w-full px-3 py-2 rounded-lg text-sm border transition-all ${
-                isEdit ? "surface border-default focus:ring-2 focus:ring-accent-soft" : "surface-muted border-default text-secondary cursor-not-allowed"
-              }`}
-            />
+      {editing ? <EditAsset key={asset.id} asset={asset} onDone={() => router.replace(`/dashboard/assets/${id}`)} /> : (
+        <>
+          <Card title="Details">
+            <DetailGrid>
+              <Detail label="Serial number" mono>{asset.serial_no}</Detail>
+              <Detail label="Vendor">{asset.vendor}</Detail>
+              <Detail label="Amount">{formatMoney(asset.amount)}</Detail>
+              <Detail label="PO number">{asset.po_no}</Detail>
+              <Detail label="Invoice number">{asset.invoice_no}</Detail>
+              <Detail label="Invoice date">{formatDate(asset.invoice_date)}</Detail>
+              <Detail label="Warranty">{asset.warranty_years ? `${asset.warranty_years} years` : null}</Detail>
+              <Detail label="Warranty period">{asset.warranty_start || asset.warranty_end ? `${formatDate(asset.warranty_start)} to ${formatDate(asset.warranty_end)}` : null}</Detail>
+            </DetailGrid>
+          </Card>
+          <div className={`grid items-start gap-6 ${can("view_software") ? "lg:grid-cols-2" : ""}`}>
+            <Card title="Usage history" flush>
+              {history.error ? <ErrorState error={history.error} onRetry={history.reload} /> : !history.data ? <Loading />
+                : !history.data.timeline.length ? <EmptyState title="No history yet" />
+                : <EventList events={history.data.timeline.map((h) => ({ ...h, date: h.event_date }))} />}
+            </Card>
+            {can("view_software") && <InstalledSoftware id={id} />}
           </div>
-        ))}
-      </form>
-
-      {/* History */}
-      <div className="surface border border-default rounded-xl p-5">
-        <h3 className="text-sm font-semibold text-primary mb-4">Asset Usage History</h3>
-        {history.length === 0 ? (
-          <p className="text-secondary text-sm">No usage history found.</p>
-        ) : (
-          <div className="space-y-3">
-            {history.map((h, idx) => {
-              const { icon, text } = getEventMeta(h);
-              return (
-                <div key={idx} className="flex items-start gap-3 p-3 rounded-lg surface-muted">
-                  <div className="mt-0.5">{icon}</div>
-                  <div className="flex-1">
-                    <p className="text-sm text-primary">{text}</p>
-                    <p className="text-xs text-secondary mt-0.5">
-                      {new Date(h.event_date).toLocaleString()}
-                      {h.performed_by && ` • ${h.performed_by}`}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Software */}
-      <div className="surface border border-default rounded-xl p-5">
-        <h3 className="text-sm font-semibold text-primary mb-4">Installed Software</h3>
-        {userRole === "admin" && (
-          <div className="flex gap-2 mb-4">
-            <select
-              value={selectedSoftware} onChange={(e) => setSelectedSoftware(e.target.value)}
-              className="surface border border-default px-3 py-2 rounded-lg flex-1 text-sm text-primary"
-            >
-              <option value="">Select Software</option>
-              {softwareList.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.name} {s.version || ""} • {s.vendor || ""} • KEY: ****{s.license_key ? s.license_key.slice(-4) : "----"}
-                </option>
-              ))}
-            </select>
-            <button onClick={assignSoftware} className="gradient-accent text-white px-3 py-2 rounded-lg flex items-center gap-1.5 text-sm font-medium hover:opacity-90 transition-opacity">
-              <Plus size={15}/> Assign
-            </button>
-          </div>
-        )}
-        {assignedSoftware.length === 0 ? (
-          <p className="text-secondary text-sm">No software assigned</p>
-        ) : (
-          <div className="space-y-2">
-            {assignedSoftware.map(s => (
-              <div key={s.assignment_id} className="flex justify-between items-center surface-muted p-3 rounded-lg">
-                <div>
-                  <div className="text-sm font-medium text-primary">{s.name} {s.version}</div>
-                  <div className="text-xs text-secondary">{s.vendor} • {s.license_type}</div>
-                </div>
-                {userRole === "admin" && (
-                  <button onClick={() => removeSoftware(s.assignment_id)} className="text-danger hover:text-red-400 transition-colors p-1">
-                    <X size={15}/>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-
-      {/* Save button */}
-      {isEdit && (
-        <div className="sticky bottom-4 flex justify-end">
-          <button onClick={onSubmit} disabled={saving} className="px-5 py-2.5 rounded-lg gradient-accent text-white text-sm font-medium flex items-center gap-2 shadow-lg disabled:opacity-50 hover:opacity-90 transition-opacity">
-            <Save size={15} /> {saving ? "Saving…" : "Save Changes"}
-          </button>
-        </div>
+        </>
       )}
-
-      {msg && (
-        <div className={`p-3 rounded-lg text-sm ${msg.includes("success") ? "accent-bg accent" : "text-danger bg-red-50 dark:bg-red-900/20"}`}>
-          {msg}
-        </div>
-      )}
-    </div>
+    </>
   );
 }

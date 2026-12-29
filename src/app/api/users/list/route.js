@@ -2,7 +2,7 @@ import { validPage, invalid } from "@/lib/security.mjs";
 // src/app/api/users/list/route.js
 
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 /**
@@ -13,7 +13,7 @@ export async function GET(req) {
   try {
     const permCheck = await checkPermission(req, "manage_users");
     if (!permCheck.ok) {
-      return NextResponse.json({ message: permCheck.error }, { status: 403 });
+      return denied(permCheck);
     }
 
     const { searchParams } = new URL(req.url);

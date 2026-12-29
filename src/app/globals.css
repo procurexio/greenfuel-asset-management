@@ -1,182 +1,153 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
-/* =========================================================
-   THEME TOKENS (CSS VARIABLES)
-   ========================================================= */
+@custom-variant dark (&:where(.dark, .dark *));
 
-/* ---------- Light theme ---------- */
+/* Colours come from the Greenfuel mark: teal for action, charcoal for text. */
 :root {
-  --background: #f8fafc;
+  color-scheme: light;
+  --canvas: #f4f7f6;
   --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-
-  --foreground: #0f172a;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-
-  --border: #e2e8f0;
-
-  --accent: #22c55e;
-  --accent-strong: #16a34a;
-  --accent-soft: rgba(22, 163, 74, 0.22);
-
-  --gradient-start: #16a34a;
-  --gradient-end: #059669;
-
-  --info: #38bdf8;
-  --warning: #facc15;
-  --danger: #f43f5e;
-
-  --placeholder: #94a3b8;
+  --sunken: #edf2f1;
+  --line: #dce4e2;
+  --line-strong: #83918e;
+  --ink: #26211f;
+  --muted: #586461;
+  --brand: #00796b;
+  --brand-hover: #00655a;
+  --brand-soft: #dff2ee;
+  --on-brand: #ffffff;
+  --stock: #00897b;
+  --issued: #2563c9;
+  --garbage: #c2571a;
+  --warn: #835300;
+  --warn-soft: #fdf1d6;
+  --danger: #b42318;
+  --danger-hover: #951b12;
+  --danger-soft: #fdebe9;
+  --pop: 0 12px 32px rgb(38 33 31 / 0.16);
 }
 
-/* ---------- Dark theme ---------- */
 html.dark {
-  --background: #020617;
-  --surface: rgba(15, 23, 42, 0.75);
-  --surface-muted: rgba(30, 41, 59, 0.65);
-
-  --foreground: #e5e7eb;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-
-  --border: #334155;
-
-  --accent: #22c55e;
-  --accent-strong: #4ade80;
-  --accent-soft: rgba(34, 197, 94, 0.25);
-
-  --gradient-start: #22c55e;
-  --gradient-end: #2dd4bf;
-
-  --info: #38bdf8;
-  --warning: #fde047;
-  --danger: #fb7185;
-
-  --placeholder: #64748b;
+  color-scheme: dark;
+  --canvas: #101514;
+  --surface: #181f1e;
+  --sunken: #212a28;
+  --line: #2d3836;
+  --line-strong: #70807c;
+  --ink: #edf2f0;
+  --muted: #a2b0ac;
+  --brand: #35c4ad;
+  --brand-hover: #55d3bf;
+  --brand-soft: #143a34;
+  --on-brand: #05201b;
+  --stock: #1fa893;
+  --issued: #4a86e0;
+  --garbage: #d06a2c;
+  --warn: #f0c062;
+  --warn-soft: #3a2d11;
+  --danger: #ff8f84;
+  --danger-hover: #ffaba2;
+  --danger-soft: #42201d;
+  --pop: 0 12px 32px rgb(0 0 0 / 0.5);
 }
 
-/* =========================================================
-   UTILITY CLASSES
-   ========================================================= */
+@theme inline {
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+  --color-stock: var(--stock);
+  --color-issued: var(--issued);
+  --color-garbage: var(--garbage);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-soft: var(--danger-soft);
+  --shadow-pop: var(--pop);
+}
 
-@utility surface {
+@layer base {
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  ::selection {
+    background-color: var(--brand-soft);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+
+  dialog::backdrop {
+    background-color: rgb(12 20 18 / 0.55);
+  }
+}
+
+/* One look for every text input, select and textarea. */
+@utility control {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line-strong);
   background-color: var(--surface);
-  color: var(--foreground);
-  border-color: var(--border);
+  color: var(--ink);
+  font-size: 0.875rem;
+
+  &:focus {
+    outline: 2px solid var(--brand);
+    outline-offset: -1px;
+  }
+
+  &:read-only:not(select),
+  &:disabled {
+    background-color: var(--sunken);
+    border-color: var(--line);
+    color: var(--muted);
+  }
 }
 
-@utility surface-muted {
-  background-color: var(--surface-muted);
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
-@utility text-primary {
-  color: var(--text-primary);
+@utility animate-rise {
+  animation: rise 0.18s ease-out;
 }
 
-@utility text-secondary {
-  color: var(--text-secondary);
-}
-
-@utility border-default {
-  border-color: var(--border);
-}
-
-@utility accent {
-  color: var(--accent);
-}
-
-@utility accent-strong {
-  color: var(--accent-strong);
-}
-
-@utility accent-bg {
-  background-color: var(--accent-soft);
-}
-
-@utility gradient-accent {
-  background-image: linear-gradient(
-    to right,
-    var(--gradient-start),
-    var(--gradient-end)
-  );
-}
-
-@utility text-info {
-  color: var(--info);
-}
-
-@utility text-warning {
-  color: var(--warning);
-}
-
-@utility text-danger {
-  color: var(--danger);
-}
-
-@utility surface-card {
-  @apply surface rounded-2xl shadow-lg;
-}
-
-/* =========================================================
-   BASE STYLES
-   ========================================================= */
-
-body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background-color: var(--background);
-  color: var(--foreground);
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: var(--placeholder);
-}
-
-/* =========================================================
-   SCROLLBAR
-   ========================================================= */
-
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: var(--border);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--text-secondary);
-}
-
-/* =========================================================
-   SELECTION
-   ========================================================= */
-
-::selection {
-  background-color: var(--accent-soft);
-  color: var(--text-primary);
-}
-
-/* =========================================================
-   FOCUS RING
-   ========================================================= */
-
-*:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

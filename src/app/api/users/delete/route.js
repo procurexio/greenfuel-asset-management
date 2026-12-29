@@ -2,7 +2,7 @@ import { readBody, invalid } from "@/lib/security.mjs";
 // src/app/api/users/delete/route.js
 
 import pool from "@/lib/db";
-import { checkPermission, canManageAccount } from "@/lib/auth";
+import { checkPermission, canManageAccount, denied } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 /**
@@ -14,7 +14,7 @@ export async function DELETE(req) {
   try {
     const permCheck = await checkPermission(req, "manage_users");
     if (!permCheck.ok) {
-      return NextResponse.json({ message: permCheck.error }, { status: 403 });
+      return denied(permCheck);
     }
 
     const body = await readBody(req);
@@ -35,10 +35,22 @@ export async function DELETE(req) {
     }
 
     if (permanent) {
-      // Clear references in created_by to avoid constraint issues
-      await pool.query("UPDATE users SET created_by = NULL WHERE created_by = ?", [userId]);
-      const [res] = await pool.query("DELETE FROM users WHERE id = ?", [userId]);
-      if (res.affectedRows === 0) {
+      const conn = await pool.getConnection();
+      let removed;
+      try {
+        await conn.beginTransaction();
+        // Clear references in created_by to avoid constraint issues
+        await conn.query("UPDATE users SET created_by = NULL WHERE created_by = ?", [userId]);
+        const [res] = await conn.query("DELETE FROM users WHERE id = ?", [userId]);
+        removed = res.affectedRows;
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+      if (!removed) {
         return NextResponse.json({ message: "User not found" }, { status: 404 });
       }
       return NextResponse.json(
@@ -46,10 +58,13 @@ export async function DELETE(req) {
         { status: 200 }
       );
     } else {
-      await pool.query(
+      const [res] = await pool.query(
         "UPDATE users SET status = 'inactive' WHERE id = ?",
         [userId]
       );
+      if (!res.affectedRows) {
+        return NextResponse.json({ message: "User not found" }, { status: 404 });
+      }
       return NextResponse.json(
         { message: "User deactivated successfully" },
         { status: 200 }

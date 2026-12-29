@@ -5,7 +5,7 @@ import { cookieOptions, signSession } from "@/lib/auth";
 import pool from "@/lib/db";
 import bcrypt from "bcryptjs";
 
-import { verifyAuth } from "@/lib/auth";
+import { verifyAuth, denied } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 /**
@@ -18,7 +18,7 @@ export async function POST(req) {
   try {
     const auth = await verifyAuth(req, { allowPending: true });
     if (!auth.ok) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return denied(auth);
     }
 
     const body = await readBody(req);

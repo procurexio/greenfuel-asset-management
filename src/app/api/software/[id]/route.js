@@ -1,18 +1,19 @@
-import { readBody, invalid } from "@/lib/security.mjs";
+import { readBody, invalid, routeId, blank, dateOnly, dbFailure } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
 export async function GET(req, context) {
   const auth = await checkPermission(req, "view_software");
   if (!auth.ok)
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
 
-  const { id } = await context.params;
+  const id = await routeId(context);
+  if (!id) return invalid();
 
   try {
     const [rows] = await pool.query(
-      `SELECT * FROM software WHERE id = ?`,
+      `SELECT * FROM software WHERE id = ? AND deleted_at IS NULL`,
       [id]
     );
 
@@ -30,38 +31,43 @@ export async function GET(req, context) {
 export async function PUT(req, context) {
   const auth = await checkPermission(req, "manage_software");
   if (!auth.ok)
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
 
-  const { id } = await context.params;
+  const id = await routeId(context);
+  const data = await readBody(req);
+  if (!id || !data) return invalid();
+  const seats = Number(data.seats_total);
+  const dates = [data.purchase_date, data.expiry_date].map(dateOnly);
+  if (blank(data.name) || !Number.isSafeInteger(seats) || seats < 1 || dates.includes(undefined)) {
+    return Response.json({ message: "Check the name, seats and dates" }, { status: 400 });
+  }
 
-  const body = await readBody(req);
-  if (!body) return invalid();
-  const data = body;
-  
-  const normalizeDate = (d) =>
-  d ? new Date(d).toISOString().slice(0, 10) : null;
-
+  const conn = await pool.getConnection();
   try {
-    await pool.query(
-      `
-      UPDATE software SET
-      name = ?, version = ?, vendor = ?, license_type = ?,
-      license_key = ?, purchase_date = ?, expiry_date = ?,
-      seats_total = ?, notes = ?
-      WHERE id = ?
-      `,
-    [
-      data.name,
-      data.version,
-      data.vendor,
-      data.license_type,
-      data.license_key,
-      normalizeDate(data.purchase_date),
-      normalizeDate(data.expiry_date),
-      data.seats_total,
-      data.notes,
-      id,
-    ]
+    await conn.beginTransaction();
+    const [[current]] = await conn.query(
+      "SELECT seats_used FROM software WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [id]);
+    if (!current) {
+      await conn.rollback();
+      return Response.json({ message: "Software not found" }, { status: 404 });
+    }
+    if (seats < current.seats_used) {
+      await conn.rollback();
+      return Response.json(
+        { message: `${current.seats_used} seats are in use. Remove assignments before lowering the total.` },
+        { status: 409 });
+    }
+
+    await conn.query(
+      `UPDATE software SET
+       name = ?, version = ?, vendor = ?, license_type = ?,
+       license_key = ?, purchase_date = ?, expiry_date = ?,
+       seats_total = ?, notes = ?
+       WHERE id = ?`,
+      [
+        data.name, data.version || null, data.vendor || null, data.license_type || "PERPETUAL",
+        data.license_key || null, dates[0], dates[1], seats, data.notes || null, id,
+      ]
     );
 
     await logHistory({
@@ -70,26 +76,27 @@ export async function PUT(req, context) {
       performedBy: auth.user.email,
     }, conn);
 
-    return new Response(JSON.stringify({ message: "Software updated" }), { status: 200 });
+    await conn.commit();
+    return Response.json({ message: "Software updated" });
   } catch (err) {
+    await conn.rollback();
     console.error("software/[id] operation failed", err?.code || "ERROR");
-    return new Response(JSON.stringify({ message: "Update failed" }), { status: 500 });
+    return dbFailure(err, "Update failed", "This license key already exists");
+  } finally {
+    conn.release();
   }
 }
-
 
 export async function DELETE(req, context) {
 
   const auth = await checkPermission(req, "manage_software");
 
   if (!auth.ok)
-    return new Response(
-      JSON.stringify({ message: auth.error }),
-      { status: auth.error === "Unauthorized" ? 401 : 403 }
-    );
+    return denied(auth);
 
 
-  const { id } = context.params;
+  const id = await routeId(context);
+  if (!id) return invalid();
 
   const conn = await pool.getConnection();
 

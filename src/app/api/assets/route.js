@@ -1,12 +1,12 @@
-import { readBody, invalid, validPage } from "@/lib/security.mjs";
+import { readBody, invalid, validPage, blank, dateOnly, amountOf, dbFailure } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
 export async function GET(req) {
   const auth = await checkPermission(req, "view_assets");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
   try {
@@ -131,7 +131,7 @@ export async function GET(req) {
 export async function POST(req) {
   const auth = await checkPermission(req, "manage_assets");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
 
@@ -142,12 +142,18 @@ export async function POST(req) {
 
     const required = ["asset_code", "serial_no"];
     for (const field of required) {
-      if (!data[field] || String(data[field]).trim() === "") {
+      if (blank(data[field])) {
         return new Response(
           JSON.stringify({ message: `Missing field: ${field}` }),
           { status: 400 }
         );
       }
+    }
+
+    const dates = [data.invoice_date, data.warranty_start, data.warranty_end].map(dateOnly);
+    const numbers = [data.amount, data.warranty_years].map(amountOf);
+    if ([...dates, ...numbers].includes(undefined)) {
+      return Response.json({ message: "Check the dates and numbers" }, { status: 400 });
     }
 
     const query = `
@@ -176,12 +182,12 @@ export async function POST(req) {
       data.serial_no,
       data.po_no || null,
       data.invoice_no || null,
-      data.invoice_date || null,
-      data.amount ?? null,
+      dates[0],
+      numbers[0],
       data.vendor || null,
-      data.warranty_years ?? null,
-      data.warranty_start || null,
-      data.warranty_end || null,
+      numbers[1],
+      dates[1],
+      dates[2],
     ];
 
     const [result] = await pool.query(query, values);
@@ -203,9 +209,6 @@ export async function POST(req) {
     );
   } catch (err) {
     console.error("POST /api/assets error:", err?.code || "ERROR");
-    return new Response(
-      JSON.stringify({ message: "Failed to create asset" }),
-      { status: 500 }
-    );
+    return dbFailure(err, "Failed to create asset", "That asset code or serial number is already registered");
   }
 }

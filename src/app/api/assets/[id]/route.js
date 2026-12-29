@@ -1,27 +1,18 @@
-import { readBody, invalid } from "@/lib/security.mjs";
+import { readBody, invalid, routeId, blank, dateOnly, amountOf, dbFailure } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
-
-const formatDate = (d) => {
-  if (!d) return null;
-  const date = new Date(d);
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-};
+import { checkPermission, denied } from "@/lib/auth";
 
 export async function GET(req, context) {
   const auth = await checkPermission(req, "view_assets");
-  if (!auth.ok) return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+  if (!auth.ok) return denied(auth);
 
-  const params = await context.params; // ✅ FIXED: Await params
-  const { id } = params;
+  const id = await routeId(context);
+  if (!id) return invalid();
 
   try {
     const [rows] = await pool.query(
       `SELECT id, asset_code, make, model, serial_no, po_no, invoice_no, invoice_date,
-              amount, vendor, warranty_years, warranty_start, warranty_end, created_at
+              amount, vendor, warranty_years, warranty_start, warranty_end, status, created_at
        FROM assets
        WHERE id = ?`,
       [id]
@@ -37,53 +28,65 @@ export async function GET(req, context) {
 
 export async function PUT(req, context) {
   const auth = await checkPermission(req, "manage_assets");
-  if (!auth.ok) return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+  if (!auth.ok) return denied(auth);
 
 
-  const params = await context.params; // ✅ FIXED: Await params
-  const { id } = params;
-  const body = await readBody(req);
-  if (!body) return invalid();
-  const data = body;
+  const id = await routeId(context);
+  const data = await readBody(req);
+  if (!id || !data) return invalid();
+  if (blank(data.asset_code) || blank(data.serial_no)) {
+    return Response.json({ message: "Asset code and serial number are required" }, { status: 400 });
+  }
+  const dates = [data.invoice_date, data.warranty_start, data.warranty_end].map(dateOnly);
+  const numbers = [data.amount, data.warranty_years].map(amountOf);
+  if ([...dates, ...numbers].includes(undefined)) {
+    return Response.json({ message: "Check the dates and numbers" }, { status: 400 });
+  }
 
+  const conn = await pool.getConnection();
   try {
-    const query = `
-      UPDATE assets SET
-      asset_code = ?, make = ?, model = ?, serial_no = ?, po_no = ?, invoice_no = ?,
-      invoice_date = ?, amount = ?, vendor = ?, warranty_years = ?, warranty_start = ?, warranty_end = ?
-      WHERE id = ?
-    `;
+    await conn.beginTransaction();
+    const [[current]] = await conn.query("SELECT asset_code FROM assets WHERE id = ? FOR UPDATE", [id]);
+    if (!current) {
+      await conn.rollback();
+      return Response.json({ message: "Asset not found" }, { status: 404 });
+    }
 
-    const values = [
-      data.asset_code || null,
-      data.make || null,
-      data.model || null,
-      data.serial_no || null,
-      data.po_no || null,
-      data.invoice_no || null,
-      formatDate(data.invoice_date),
-      data.amount ?? null,
-      data.vendor || null,
-      data.warranty_years ?? null,
-      formatDate(data.warranty_start),
-      formatDate(data.warranty_end),
-      id,
-    ];
+    await conn.query(
+      `UPDATE assets SET
+       asset_code = ?, make = ?, model = ?, serial_no = ?, po_no = ?, invoice_no = ?,
+       invoice_date = ?, amount = ?, vendor = ?, warranty_years = ?, warranty_start = ?, warranty_end = ?
+       WHERE id = ?`,
+      [
+        data.asset_code, data.make || null, data.model || null, data.serial_no,
+        data.po_no || null, data.invoice_no || null, dates[0], numbers[0],
+        data.vendor || null, numbers[1], dates[1], dates[2], id,
+      ]
+    );
 
-    const [result] = await pool.query(query, values);
-    if (result.affectedRows === 0) return new Response(JSON.stringify({ message: "Asset not found" }), { status: 404 });
+    // Related records point at the asset by its code, so a renamed asset must take them along.
+    if (String(data.asset_code) !== String(current.asset_code)) {
+      for (const table of ["issues", "transfers", "garbage", "asset_history"]) {
+        await conn.query(`UPDATE ${table} SET asset_code = ? WHERE asset_code = ?`,
+          [data.asset_code, current.asset_code]);
+      }
+    }
 
-    return new Response(JSON.stringify({ message: "Asset updated successfully" }), { status: 200 });
+    await conn.commit();
+    return Response.json({ message: "Asset updated successfully" });
   } catch (err) {
+    await conn.rollback();
     console.error("assets/[id] operation failed", err?.code || "ERROR");
-    return new Response(JSON.stringify({ message: "Failed to update asset" }), { status: 500 });
+    return dbFailure(err, "Failed to update asset", "That asset code or serial number is already registered");
+  } finally {
+    conn.release();
   }
 }
 
 export async function DELETE(req, context) {
   const auth = await checkPermission(req, "manage_assets");
   if (!auth.ok) {
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
 
   // Enforce admin-only constraint for permanent asset deletion
@@ -91,8 +94,8 @@ export async function DELETE(req, context) {
     return new Response(JSON.stringify({ message: "Insufficient permissions. Only Admins can permanently delete assets." }), { status: 403 });
   }
 
-  const params = await context.params;
-  const { id } = params;
+  const id = await routeId(context);
+  if (!id) return invalid();
 
   const conn = await pool.getConnection();
   try {
@@ -111,10 +114,14 @@ export async function DELETE(req, context) {
     }
 
     // Safely cascading-delete any related metadata rows
+    // Give back the licence seats this asset still holds before its assignments disappear.
+    await conn.query(
+      `UPDATE software SET seats_used = GREATEST(seats_used - 1, 0)
+       WHERE id IN (SELECT software_id FROM software_assignments WHERE asset_id = ? AND removed_at IS NULL)`, [id]);
     await conn.query("DELETE FROM software_assignments WHERE asset_id = ?", [id]);
     await conn.query("DELETE FROM transfers WHERE asset_code = ?", [asset_code]);
     await conn.query("DELETE FROM issues WHERE asset_code = ?", [asset_code]);
-    await conn.query("DELETE FROM asset_history WHERE asset_code = ?", [asset_code]);
+    await conn.query("DELETE FROM asset_history WHERE asset_code = ? OR asset_id = ?", [asset_code, id]);
 
     // Finally delete the asset itself
     await conn.query("DELETE FROM assets WHERE id = ?", [id]);

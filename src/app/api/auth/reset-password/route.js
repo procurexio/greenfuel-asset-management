@@ -3,7 +3,7 @@ import { readBody, invalid, throttle } from "@/lib/security.mjs";
 
 import pool from "@/lib/db";
 import bcrypt from "bcryptjs";
-import { checkPermission, canManageAccount } from "@/lib/auth";
+import { checkPermission, canManageAccount, denied } from "@/lib/auth";
 import { generateTempPassword } from "@/lib/password";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { NextResponse } from "next/server";
@@ -19,7 +19,7 @@ export async function POST(req) {
   try {
     const permCheck = await checkPermission(req, "manage_users");
     if (!permCheck.ok) {
-      return NextResponse.json({ message: permCheck.error }, { status: 403 });
+      return denied(permCheck);
     }
 
     const body = await readBody(req);

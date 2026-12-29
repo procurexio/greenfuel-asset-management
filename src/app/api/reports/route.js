@@ -1,11 +1,11 @@
 import { throttle, csvCell } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 
 export async function GET(req) {
   const auth = await checkPermission(req, "view_reports");
   if (!auth.ok) {
-    return new Response("Unauthorized", { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
   }
     const blocked = throttle(req, "reports", auth.user.id, 10);
     if (blocked) return blocked;
@@ -250,7 +250,8 @@ export async function GET(req) {
         .join(",")
     );
 
-    const csv = [headers, ...csvRows].join("\n");
+    // Excel needs the byte order mark to read ₹ and names correctly.
+    const csv = "\uFEFF" + [headers, ...csvRows].join("\n");
 
     return new Response(csv, {
       headers: {
@@ -259,18 +260,10 @@ export async function GET(req) {
       },
     });
   } catch (err) {
-    if (err.code === "ER_DUP_ENTRY") {
-      return new Response(
-        JSON.stringify({
-          message: "This license key already exists"
-        }),
-        { status: 409 }
-      );
-    }
     console.error("reports operation failed", err?.code || "ERROR");
     return new Response(
       JSON.stringify({
-        message: "Failed to register software"
+        message: "Failed to generate report"
       }),
       { status: 500 }
     );

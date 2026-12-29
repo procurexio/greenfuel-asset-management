@@ -1,12 +1,9 @@
-// app/dashboard/garbage/page.jsx
+// src/app/dashboard/garbage/page.jsx
+"use client";
 
-import { Suspense } from "react";
-import GarbageClient from "./GarbageClient";
+import FormPage from "@/components/FormPage";
+import GarbageForm from "@/components/forms/GarbageForm";
 
 export default function GarbagePage() {
-  return (
-    <Suspense fallback={<p className="text-gray-400">Loading garbage page…</p>}>
-      <GarbageClient />
-    </Suspense>
-  );
+  return <FormPage title="Mark asset as garbage" description="Retire an asset that can no longer be used." back={{ href: "/dashboard/assets", label: "Asset inventory" }} form={GarbageForm} />;
 }

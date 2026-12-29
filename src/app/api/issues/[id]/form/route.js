@@ -1,8 +1,8 @@
-import { throttle } from "@/lib/security.mjs";
+import { throttle, invalid, routeId } from "@/lib/security.mjs";
 // src/app/api/issues/[id]/form/route.js
 export const runtime = "nodejs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import fs from "fs/promises";
 import path from "path";
@@ -10,15 +10,25 @@ import path from "path";
 export async function GET(req, ctx) {
   /* ================= AUTH ================= */
   const auth = await checkPermission(req, "view_issues");
-  if (!auth.ok) return new Response("Unauthorized", { status: auth.error === "Unauthorized" ? 401 : 403 });
+  if (!auth.ok) return denied(auth);
 
 
   const blocked = throttle(req, "pdf", auth.user.id, 20);
   if (blocked) return blocked;
 
   /* ================= PARAM ================= */
-  const { id: issueId } = await ctx.params;
-  if (!issueId) return new Response("Missing issue id", { status: 400 });
+  const issueId = await routeId(ctx);
+  if (!issueId) return invalid();
+
+  try {
+    return await buildForm(issueId);
+  } catch (err) {
+    console.error("issues/[id]/form operation failed", err?.code || err?.name || "ERROR");
+    return Response.json({ message: "Failed to create the PDF" }, { status: 500 });
+  }
+}
+
+async function buildForm(issueId) {
 
   /* ================= FETCH DATA ================= */
   const [[issue]] = await pool.query(
@@ -39,6 +49,15 @@ export async function GET(req, ctx) {
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const line = rgb(0.65, 0.65, 0.65);
+
+  // The built-in PDF fonts reject characters outside Latin text, which would fail the whole form.
+  const printable = new Set(font.getCharacterSet());
+  for (const key of Object.keys(issue)) {
+    if (typeof issue[key] === "string") {
+      issue[key] = Array.from(issue[key].replace(/\s+/g, " "),
+        (char) => (printable.has(char.codePointAt(0)) ? char : "?")).join("");
+    }
+  }
 
   /* ================= SPACING CONSTANTS ================= */
   const SECTION_GAP = 20; // Gap between major sections
@@ -265,7 +284,7 @@ export async function GET(req, ctx) {
   return new Response(pdfBytes, {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="GF_IT_Issue_${issue.asset_code}_${issue.emp_code || "EMP"}.pdf"`,
+      "Content-Disposition": `inline; filename="GF_IT_Issue_${`${issue.asset_code}_${issue.emp_code || "EMP"}`.replace(/[^\w.-]/g, "_")}.pdf"`,
     },
   });
 }

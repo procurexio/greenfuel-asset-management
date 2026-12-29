@@ -1,5 +1,6 @@
+import { invalid, routeId } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
 export async function DELETE(req, context) {
@@ -7,10 +8,11 @@ export async function DELETE(req, context) {
   const auth = await checkPermission(req, "manage_software");
 
   if (!auth.ok)
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
 
 
-  const { id } = await context.params;
+  const id = await routeId(context);
+  if (!id) return invalid();
 
   const conn = await pool.getConnection();
 
@@ -20,9 +22,11 @@ export async function DELETE(req, context) {
 
     const [[assignment]] = await conn.query(
       `
-      SELECT software_id, asset_id
-      FROM software_assignments
-      WHERE id = ? AND removed_at IS NULL FOR UPDATE
+      SELECT sa.software_id, sa.asset_id, s.name, a.asset_code
+      FROM software_assignments sa
+      JOIN software s ON s.id = sa.software_id
+      LEFT JOIN assets a ON a.id = sa.asset_id
+      WHERE sa.id = ? AND sa.removed_at IS NULL FOR UPDATE
       `,
       [id]
     );
@@ -56,7 +60,9 @@ export async function DELETE(req, context) {
 
       assetId: assignment.asset_id,
 
-      description: `Software ID ${assignment.software_id} removed`,
+      assetCode: assignment.asset_code,
+
+      description: `${assignment.name} removed`,
 
       performedBy: auth.user.email,
 

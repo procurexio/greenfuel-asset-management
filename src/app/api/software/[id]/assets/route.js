@@ -1,17 +1,17 @@
+import { invalid, routeId } from "@/lib/security.mjs";
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 
 export async function GET(req, context) {
 
   const auth = await checkPermission(req, "view_software");
 
   if (!auth.ok)
-    return new Response(JSON.stringify({
-      message: auth.error
-    }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
 
 
-  const { id } = await context.params;
+  const id = await routeId(context);
+  if (!id) return invalid();
 
   try {
 

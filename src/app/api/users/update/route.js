@@ -1,8 +1,8 @@
-import { readBody, invalid } from "@/lib/security.mjs";
+import { readBody, invalid, dbFailure } from "@/lib/security.mjs";
 // src/app/api/users/update/route.js
 
 import pool from "@/lib/db";
-import { checkPermission, canManageAccount } from "@/lib/auth";
+import { checkPermission, canManageAccount, denied } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 /**
@@ -13,7 +13,7 @@ export async function PUT(req) {
   try {
     const permCheck = await checkPermission(req, "manage_users");
     if (!permCheck.ok) {
-      return NextResponse.json({ message: permCheck.error }, { status: 403 });
+      return denied(permCheck);
     }
 
     const body = await readBody(req);
@@ -65,10 +65,13 @@ export async function PUT(req) {
     }
 
     params.push(userId);
-    await pool.query(
+    const [result] = await pool.query(
       `UPDATE users SET ${setClauses.join(", ")} WHERE id = ?`,
       params
     );
+    if (!result.affectedRows) {
+      return NextResponse.json({ message: "User not found" }, { status: 404 });
+    }
 
     return NextResponse.json(
       { message: "User updated successfully" },
@@ -76,6 +79,6 @@ export async function PUT(req) {
     );
   } catch (err) {
     console.error("PUT /api/users/update error:", err?.code || "ERROR");
-    return NextResponse.json({ message: "Server error" }, { status: 500 });
+    return dbFailure(err, "Server error");
   }
 }

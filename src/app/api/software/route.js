@@ -1,8 +1,8 @@
-import { readBody, invalid, validPage } from "@/lib/security.mjs";
+import { readBody, invalid, validPage, blank, dateOnly, dbFailure } from "@/lib/security.mjs";
 // api/software/route.js
 
 import pool from "@/lib/db";
-import { checkPermission } from "@/lib/auth";
+import { checkPermission, denied } from "@/lib/auth";
 import { logHistory } from "@/lib/history";
 
 /* ============================
@@ -14,7 +14,7 @@ import { logHistory } from "@/lib/history";
 export async function GET(req) {
   const auth = await checkPermission(req, "view_software");
   if (!auth.ok)
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
 
   try {
     const { searchParams } = new URL(req.url);
@@ -115,15 +115,20 @@ export async function GET(req) {
 export async function POST(req) {
   const auth = await checkPermission(req, "manage_software");
   if (!auth.ok)
-    return new Response(JSON.stringify({ message: auth.error }), { status: auth.error === "Unauthorized" ? 401 : 403 });
+    return denied(auth);
 
   try {
     const body = await readBody(req);
     if (!body) return invalid();
     const data = body;
 
-    if (!data.name) {
+    if (blank(data.name)) {
       return new Response(JSON.stringify({ message: "Software name required" }), { status: 400 });
+    }
+    const seats = Number(data.seats_total || 1);
+    const dates = [data.purchase_date, data.expiry_date].map(dateOnly);
+    if (!Number.isSafeInteger(seats) || seats < 1 || dates.includes(undefined)) {
+      return Response.json({ message: "Check the seats and dates" }, { status: 400 });
     }
 
     const [result] = await pool.query(
@@ -139,9 +144,9 @@ export async function POST(req) {
         data.vendor || null,
         data.license_type || "PERPETUAL",
         data.license_key || null,
-        data.purchase_date || null,
-        data.expiry_date || null,
-        data.seats_total || 1,
+        dates[0],
+        dates[1],
+        seats,
         data.notes || null,
       ]
     );
@@ -161,6 +166,6 @@ export async function POST(req) {
     );
   } catch (err) {
     console.error("POST /api/software error:", err?.code || "ERROR");
-    return new Response(JSON.stringify({ message: "Failed to register software" }), { status: 500 });
+    return dbFailure(err, "Failed to register software", "This license key already exists");
   }
 }
